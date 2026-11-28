@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db_session
 from app.participants import find_active_participant, format_short_no
+from app.routers.day import DEFAULT_LIVES
 from app.telegram_init_data import InitDataContext, require_init_data
 
 logger = logging.getLogger("app.me")
@@ -47,7 +48,6 @@ logger = logging.getLogger("app.me")
 # Префикс /miniapp/v1, проверка initData и rate-limit — в main.py (роутер miniapp_v1).
 router = APIRouter(tags=["me"])
 
-DEFAULT_LIVES = 3  # DEFAULT колонки participant_state.lives (как day.DEFAULT_LIVES)
 RECENT_LIMIT = 5
 KIND_BODY = "body"
 KIND_CHECKUP = "checkup"

@@ -147,7 +147,7 @@ def test_render_card_full():
     assert texts.CARD_ZONE_BETTER in out and "yellow → green" in out
     assert texts.CARD_STATUS_ACTIVE in out
     assert texts.CARD_LIVES.format(n=4) in out and texts.CARD_LIVES_LOG in out
-    for line in (texts.CARD_PAYMENTS, texts.CARD_PAUSES, texts.CARD_RETURNS):
+    for line in (texts.CARD_ACCESS, texts.CARD_PAUSES, texts.CARD_RETURNS):
         assert line.format(value=texts.CARD_NO_DATA) in out
     assert "Europe/Moscow" in out
 

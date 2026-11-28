@@ -11,7 +11,7 @@
 Только параметры %s. Поиск по short_no (UNIQUE) — 0 или 1 строка.
 
 «Кто» — по Р-15: «Участник #NNNNNN (ID N) → написать»; имя и username не берутся.
-Статус — по В1, жизни — по В2. Оплаты, паузы, возвраты — «нет данных» (Р-1, Р-6а).
+Статус — по В1, жизни — по В2. Доступ, паузы, возвраты — «нет данных» (Р-1, Р-6а, R-2026-11-15).
 Балл Чек-Апа не выбирается и не показывается. Каждая подстановка из БД — html.escape.
 Номер из поста без кнопки — только из строки, целиком совпадающей с шаблоном GROUP_WHO (до пустой строки).
 Номер — до 19 цифр; больше 9223372036854775807 (bigint) → None.
@@ -145,7 +145,7 @@ def render_card(short_no: int, tg_user_id: int, registered_at, state, rows) -> s
     lines.append(texts.CARD_NO_DATA if lives is None else texts.CARD_LIVES.format(n=_esc(lives)))
     lines.append(texts.CARD_LIVES_LOG)
 
-    lines.append(texts.CARD_PAYMENTS.format(value=texts.CARD_NO_DATA))
+    lines.append(texts.CARD_ACCESS.format(value=texts.CARD_NO_DATA))
     lines.append(texts.CARD_PAUSES.format(value=texts.CARD_NO_DATA))
     lines.append(texts.CARD_RETURNS.format(value=texts.CARD_NO_DATA))
 

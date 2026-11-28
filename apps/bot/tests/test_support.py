@@ -637,5 +637,6 @@ def test_cancel_removes_buttons(caplog):
 # --- texts (bot-sup-2) ---
 
 def test_card_access_text():
-    assert texts.CARD_PAYMENTS.format(value="x") == "[заглушка] Доступ: x"
-    assert "Оплаты" not in texts.CARD_PAYMENTS
+    assert texts.CARD_ACCESS.format(value="x") == "[заглушка] Доступ: x"
+    assert "Оплаты" not in texts.CARD_ACCESS
+    assert not hasattr(texts, "CARD_PAYMENTS")
