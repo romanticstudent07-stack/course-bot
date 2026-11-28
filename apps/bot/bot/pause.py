@@ -70,7 +70,6 @@ ACTIVE = "active"
 ENDING = "ending"
 ENDED = "ended"
 AUTO = "auto"
-AUTHOR_LABELS = frozenset({REQUESTED, AUTO})
 _STATUS_LABELS = frozenset({APPROVED_L, REJECTED_L, CANCELLED, ENDED})
 
 # --- Коды decide ---
