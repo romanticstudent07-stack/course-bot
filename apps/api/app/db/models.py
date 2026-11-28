@@ -118,6 +118,17 @@ support_questions (0017, db-sup-1) — вопросы в поддержку по
     created_at), USAGE последовательности; app_bot: SELECT (id, pid, topic_code, body,
     created_at); app_projector прав нет; UPDATE / DELETE / TRUNCATE нет ни у кого.
 
+security_events (0022, pause-api-a1, R-2026-11-21) — события безопасности; таблиц после 0022 — 24:
+  - id bigint (security_events_id_seq, security_events_pkey), event_type (SECURITY_EVENT_TYPES),
+    pid uuid без FK (стирание участника не упирается в ограничение), op_kind, client_op_id,
+    created_at; updated_at нет; индекс security_events_created_at_idx (created_at);
+  - CHECK ck_security_events_* — в миграции 0022, у каждого явный IS NOT NULL: тип из списка,
+    op_kind и client_op_id от 1 до 64 символов;
+  - пишет app/security_events.py (record_security_event) своим соединением и своей
+    транзакцией: откат транзакции запроса перед 409 запись не стирает; без RETURNING;
+  - app_api: INSERT (event_type, pid, op_kind, client_op_id), USAGE последовательности,
+    без SELECT; audit_reader: SELECT; UPDATE / DELETE / TRUNCATE не выданы никому.
+
 participant_state (0001) здесь НЕ моделируется: единственный писатель — проектор
 (E1/INV-1), колонка last_seen_publish_epoch — xid8 (SQLAlchemy его не знает).
 CHECK lifecycle_phase (FSM I2, D-11 «6А») добавлен миграцией 0005.
