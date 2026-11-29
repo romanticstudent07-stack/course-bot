@@ -1,5 +1,5 @@
 # jwt-2a — канон Б14 и R-2026-11-29 (задача JWT, PLAN §5 п.24)
-Hash main: bc289d4. Окно ПРОЕКТИРОВЩИК, тип ИССЛЕДОВАНИЕ, окно 1 из 3 (параллельно jwt-2b, jwt-2c — их файлы не читал).
+Hash main: bc289d4; З2 по 13143d2 (R-2026-11-29 изменён в #323). Окно ПРОЕКТИРОВЩИК, тип ИССЛЕДОВАНИЕ, окно 1 из 3 (параллельно jwt-2b, jwt-2c — их файлы не читал).
 Правило К — docs/process/CANON-CHECK.md. Порядок: DECISIONS.md → R-2026-11-29.md → канон.
 Источник 14-data: строки 1–210 — jsdelivr @bc289d4 (обычный режим), строки 200–486 — вывод Git Bash Автора @bc289d4. Перекрытие 200–210 совпадает.
 Номера строк 1–199 посчитаны вручную по тексту jsdelivr и сверены с якорями :72, :104, :180 (jwt-1, сверка ШТАБа) — все сошлись. Строки 200–486 — по выводу Git Bash.
@@ -28,7 +28,7 @@ Hash main: bc289d4. Окно ПРОЕКТИРОВЩИК, тип ИССЛЕДОВ
 | 14-data:72 (403) | «несуществующий `tg_user_id` → 403 (участник создаётся только через bot-онбординг)» | молчит | перекрыто DECISIONS Р-2, Р-12 (R327 → OVERRIDES), не этим решением | в этой пачке правки нет; связано с В1 |
 | 14-data:72 (rate-limit) | «Rate-limit: 60/мин/pid на API, 10/мин на unauth `/auth`.» | §3 п.10 | С | нет |
 | 14-data:76 §14.14, :137, :364 | «новые метрики Mini App (`auth_success_rate`, `api_p95_latency`» (:76) | молчит | С | нет |
-| 14-data:100 §14.17 | «IndexedDB очищается на закрытие Mini App и при смене `tg_user_id`.» | §1 «записи ждут в очереди», экран «Откройте приложение заново»; §3 п.7 | Пр (если при закрытии чистится и очередь) — В2 | после ответа на В2 «да»: 14-data · найди эту цитату · замени «Кэш данных в IndexedDB очищается на закрытие Mini App; очередь записей при закрытии сохраняется (R-2026-11-29); при смене `tg_user_id` очищается всё.» |
+| 14-data:100 §14.17 | «IndexedDB очищается на закрытие Mini App и при смене `tg_user_id`.» | §1 очередь ждёт; §2: при закрытии очищается кэш, очередь сохраняется | П§1/§2 (R-2026-11-29, #323) | 14-data · найди эту цитату · замени «Кэш данных в IndexedDB очищается на закрытие Mini App; очередь записей при закрытии сохраняется (R-2026-11-29); при смене `tg_user_id` очищается всё.» |
 | 14-data:104 §14.17 | «**Silent re-auth JWT.** Refresh каждые 45 минут в фоне и за 5 минут до `exp`; перед критичной write-операцией (finalize survey, upload photo, export) — форс-проверка `exp-now > 60с`. При неудаче refresh — не разлогинивание, а накопление write-очереди в IndexedDB до следующего успешного auth.» | §1; §2 п.2 (там назван только R370 :436) | П§1, §2 (места :104 в §2 нет) | 14-data · найди эту цитату · замени «**Продление session_jwt (R-2026-11-29).** Продление по живому `session_jwt` за 5 минут до `exp` и при возврате в приложение; перед важной записью (отчёт, рефлексия, пауза) — продление, если `exp-now < 60с`. Потолок сессии — 24 ч от первого входа, затем новый вход по initData. При неудаче продления — не разлогинивание, а накопление write-очереди в IndexedDB до успешного продления или нового входа.» |
 | 14-data:118 Fail-safe | «Истечение JWT не приводит к потере записи — write-операции накапливаются в локальной очереди до успешного refresh» | §1 | С | по желанию: «до успешного refresh» → «до успешного продления или нового входа» |
 | 14-data:140, :188–189, :208, :355 (Б1) | «Реестр `tg_user_id ↔ pid`; feature flag `miniapp_enabled` (pid → cohort → global)» (:140) | молчит | С | нет |
@@ -42,21 +42,21 @@ Hash main: bc289d4. Окно ПРОЕКТИРОВЩИК, тип ИССЛЕДОВ
 | 14-data:248 R328 | «R328: "rate-limit: 60/мин/pid на API, 10/мин на unauth /auth; 429 при превышении"» | §3 п.10 | С | нет |
 | 14-data:251 R329 | «R329: "API v1 endpoints: /map/summary, /map/layer/{layer}» (список без /auth) | молчит | С | нет |
 | 14-data:273 R344 | раздел 4 | §1 «R344 — в задачу реализации»; §3 п.14 | М (смысл неясен; техника, К-5) | нет; раздел 4 |
-| 14-data:279 R346 | «R346: "API префикс /miniapp/v{N}/; breaking change = major; v1 ≥6мес после v2; X-MiniApp-Client-Version + X-Server-API-Version"» | §3 п.9: переход внутри работающего API с выключением initData | Пр — В3 | после ответа на В3 «да»: дописать в W1 строку «Переход на `session_jwt` — внутри `/miniapp/v1`, не major (R-2026-11-29 §3 п.9).» |
+| 14-data:279 R346 | «R346: "API префикс /miniapp/v{N}/; breaking change = major; v1 ≥6мес после v2; X-MiniApp-Client-Version + X-Server-API-Version"» | §2: переход на session_jwt — внутри /miniapp/v1, не major; §3 п.9 | П§1/§2 (R-2026-11-29, #323) | дописать в W1 строку «Переход на `session_jwt` — внутри `/miniapp/v1`, не major (R-2026-11-29 §2, §3 п.9).» (в W1 раздела 3 уже внесено); тело R346 не трогать |
 | 14-data:280 R347 | «R347: "feature_flag miniapp_enabled per pid → cohort → global (Б1); мгновенное выключение; bot-fallback всегда работает"» | молчит | С | нет |
-| 14-data:294–297 miniapp_auth | «payload: {initData (raw), client_op_id}»; «returns: {session_jwt, pid, role, photo_consent, helper_perms, api_version}» | §2 п.3; §3 п.2 «клиент считает от выданного сервером "живёт N секунд"» | П§2, §3 (места нет в §2) | 14-data · найди «returns: {session_jwt, pid, role, photo_consent, helper_perms, api_version}» · замени «returns: {session_jwt, expires_in, api_version}  # R-2026-11-29; роль и права — из БД» (отдавать ли pid и как назвать поле срока — ШТАБ-тех; совместить с контрактом jwt-2b) |
+| 14-data:294–297 miniapp_auth | «payload: {initData (raw), client_op_id}»; «returns: {session_jwt, pid, role, photo_consent, helper_perms, api_version}» | §1 (в т.ч. токен «до участника»); §2 п.3; §3 п.2, п.15 | П§1, §2, §3 (места нет в §2) | 14-data · найди «returns: {session_jwt, pid, role, photo_consent, helper_perms, api_version}» · замени «returns: {session_jwt, expires_in, api_version}  # R-2026-11-29; pid не отдаётся; вид токена — claim typ (participant / pre_participant); роль и права — из БД» (решил ШТАБ, К-5) |
 | 14-data:298–301 miniapp_api_call | «payload: {session_jwt, ...endpoint-specific}»; «guard: [jwt_valid, rate_limit, feature_flag, visibility_resolver]» | §3 п.3 (БД: участник, доступ, пауза), п.5 (потолок 24 ч) | П§3 (места нет в §2) | 14-data · найди «guard: [jwt_valid, rate_limit, feature_flag, visibility_resolver]» · замени «guard: [jwt_valid, session_cap_24h, participant_access, rate_limit, feature_flag, visibility_resolver]  # R-2026-11-29 §3 п.3, п.5» |
 | 14-data:314–315 api_surface | «base: /miniapp/v1»; «auth: POST /auth (initData → session_jwt)» | §1; §2 п.1 (refresh в списке нет) | П§2 (места нет в §2) | 14-data · найди «auth: POST /auth (initData → session_jwt)» · замени «auth: POST /auth (initData → session_jwt); refresh: POST /auth/refresh (Bearer session_jwt → session_jwt)» |
 | 14-data:328–330 rate_limits | «/auth: 10 rpm unauth»; «default: 60 rpm per pid» | §3 п.10 | С; про /auth/refresh — М (по умолчанию 60 rpm per pid; ШТАБ-тех) | нет |
 | 14-data:339 | «initData_validation: "HMAC-SHA256 с secret_key = HMAC('WebAppData', bot_token)"» | молчит | С | нет |
 | 14-data:340 | «auth_date_ttl: {write: 300, read: 3600}» | §1 «:340 read»; §2 п.4 | П§2 (:340 в §2 нет) | 14-data · найди эту цитату · замени «auth_date_ttl: {auth: 3600}  # R-2026-11-29: initData только на входе» |
-| 14-data:341 | «session_jwt: {alg: HS256, ttl: 3600, claims: [sub, role, photo_consent, helper_perms, exp, iat]}» | §2 п.3; §1 потолок | П§2 | 14-data · найди эту цитату · замени «session_jwt: {alg: HS256, kid: обязателен, ttl: 3600, claims: [sub, auth_time, exp, iat], session_cap: 86400}  # R-2026-11-29» (имя auth_time и место kid — ШТАБ-тех) |
+| 14-data:341 | «session_jwt: {alg: HS256, ttl: 3600, claims: [sub, role, photo_consent, helper_perms, exp, iat]}» | §1 (потолок, токен «до участника»); §2 п.3 | П§1, §2 | 14-data · найди эту цитату · замени «session_jwt: {alg: HS256, header: [kid], ttl: 3600, claims: [sub, typ, auth_time, exp, iat], session_cap: 86400}  # R-2026-11-29; typ=participant: sub=pid; typ=pre_participant: sub=tg_user_id» (kid в заголовке по RFC 7515, auth_time, typ — решил ШТАБ, К-5) |
 | 14-data:349 boundaries | «Mini App клиент (auth, API calls)» | молчит | С | нет |
 | 14-data:386 | «INV-B14-JWT-NO-DATALOSS:      "истечение JWT не приводит к потере write; локальная очередь до успешного refresh"» | §1 (ссылается на этот инвариант) | П§1 (формулировка: после истечения продления нет, только новый вход) | 14-data · найди «"истечение JWT не приводит к потере write; локальная очередь до успешного refresh"» · замени «"истечение JWT не приводит к потере write; локальная очередь до успешного продления или нового входа по initData"» |
 | 14-data:436 R370 | §1 этого файла | §2 п.2 | П§2 | 14-data · найди «R370: "refresh каждые 45м + за 5м до exp; не разлогинивать при неудаче — очередь"» · замени «R370: "продление за 5м до exp и при возврате в приложение; не разлогинивать при неудаче — очередь (R-2026-11-29)"» |
 | 14-data:437 R371 | «R371: "перед finalize/upload/export — форс-проверка exp-now>60с"» | §1 «перед важной записью (отчёт, рефлексия, пауза): до конца < 60 с → сначала продление (как R371)» | П§1 (R371 в §2 нет) | 14-data · найди эту цитату · замени «R371: "перед важной записью (отчёт, рефлексия, пауза) — продление, если exp-now<60с (R-2026-11-29)"» |
-| 14-data:454 R380 | «R380: "IndexedDB: sensitive ≤24ч; очистка при Telegram.WebApp.close(); очистка при смене tg_user_id"» | §1 очередь ждёт до нового входа | Пр (часть «очистка при close()») — В2 | после ответа на В2 «да»: 14-data · найди эту цитату · замени «R380: "IndexedDB: sensitive ≤24ч; при close() очищается кэш, очередь записей сохраняется (R-2026-11-29); при смене tg_user_id очищается всё"» |
-| 14-data:472–475 auth_refresh | §1 этого файла | §2 п.1 | П§2 | 14-data · найди «payload: {initData}  # свежая» · замени «payload: {}  # Authorization: Bearer <живой session_jwt>, без initData (R-2026-11-29)»; returns {session_jwt, exp} — добавить ли срок в секундах (§3 п.2), решает ШТАБ |
+| 14-data:454 R380 | «R380: "IndexedDB: sensitive ≤24ч; очистка при Telegram.WebApp.close(); очистка при смене tg_user_id"» | §2: при закрытии очищается кэш, очередь сохраняется; при смене tg_user_id — всё | П§1/§2 (R-2026-11-29, #323) | 14-data · найди эту цитату · замени «R380: "IndexedDB: sensitive ≤24ч; при close() очищается кэш, очередь записей сохраняется (R-2026-11-29); при смене tg_user_id очищается всё"» |
+| 14-data:472–475 auth_refresh | §1 этого файла | §2 п.1; §1 | П§2 | 14-data · найди «payload: {initData}  # свежая» · замени «payload: {}  # Authorization: Bearer <живой session_jwt>, без initData (R-2026-11-29)»; затем найди «returns: {session_jwt, exp}» · замени «returns: {session_jwt, expires_in, api_version}  # как у POST /auth (решил ШТАБ, К-5)» |
 
 Закрытие строк jwt-1 с «—» (задача 3):
 - jwt-1 §2 №1, 14-data:72: цитата jwt-1 «Auth: `POST /miniapp/auth` валидирует Telegram `initData` (HMAC-SHA256 с `secret_key = HMAC("WebAppData", bot_token)`), проверяет `auth_date` TTL 5м (write) / 60м (read) — анти-replay; выдаёт `session_jwt` HS256 TTL 60м с `sub=pid`, `role`, `photo_consent`, `helper_perms`.» совпадает с текстом @bc289d4 буква в букву. Номер строки 72 подтверждён подсчётом. Вывод: сверено.
@@ -64,9 +64,10 @@ Hash main: bc289d4. Окно ПРОЕКТИРОВЩИК, тип ИССЛЕДОВ
 (Строку jwt-1 §3 №3 «DEFECTS-FOUND, строка перед 88» не трогал: это не канон.)
 
 ## 3. Врезка W1 (черновик для 14-data, вставить после :18)
-> **Уточнено решением Автора R-2026-11-29 (29.11.2026, уточняет Р-12).** Вход: `POST /miniapp/v1/auth` — initData (TTL 60 мин от `auth_date`) → `session_jwt` HS256, 60 мин; в токене только `sub` (pid), время входа, `kid`, `exp`, `iat`; роль и права — из БД на каждом запросе.
-> Продление: `POST /miniapp/v1/auth/refresh` по живому `session_jwt` (Bearer), без initData; за 5 мин до конца и при возврате в приложение; перед важной записью при остатке < 60 с. Истёкший токен не продлевается. Потолок сессии — 24 ч от первого входа, затем новый вход по initData.
-> Не действуют: TTL 5 мин на write (INV-B14-INITDATA-TTL, Р325, `auth_date_ttl.write`), «авто-refresh через Telegram.WebApp.ready()» (Р325), refresh каждые 45 мин (Р370, §14.17), claims `role`, `photo_consent`, `helper_perms` (Р326, yaml `session_jwt`), payload `{initData}` у `auth_refresh`.
+> **Уточнено решением Автора R-2026-11-29 (29.11.2026, уточняет Р-12; дополнено #323).** Вход: `POST /miniapp/v1/auth` — initData (TTL 60 мин от `auth_date`) → `session_jwt` HS256, 60 мин; ответ `{session_jwt, expires_in, api_version}`, pid не отдаётся. В заголовке JWT — `kid`; claims — `sub`, `typ`, `auth_time`, `exp`, `iat`. `typ=participant`: `sub` = pid. `typ=pre_participant` (онбординг до first-launch): `sub` = tg_user_id из проверенной initData; маршруты участника такой токен не открывают; после first-launch клиент сразу получает токен с pid. Роль, права, доступ (Р-2) и пауза — из БД на каждом запросе.
+> Продление: `POST /miniapp/v1/auth/refresh` по живому `session_jwt` (Bearer), без initData; ответ тот же, что у входа; за 5 мин до конца и при возврате в приложение; перед важной записью при остатке < 60 с. Истёкший токен не продлевается. Потолок сессии — 24 ч от первого входа (`auth_time` переносится в каждый новый токен), затем новый вход по initData.
+> Переход на `session_jwt` — внутри `/miniapp/v1`, не major (R-2026-11-29 §2, §3 п.9). При закрытии Mini App очищается кэш данных, очередь записей сохраняется; при смене tg_user_id очищается всё.
+> Не действуют: TTL 5 мин на write (INV-B14-INITDATA-TTL, Р325, `auth_date_ttl.write`), «авто-refresh через Telegram.WebApp.ready()» (Р325), refresh каждые 45 мин (Р370, §14.17), claims `role`, `photo_consent`, `helper_perms` (Р326, yaml `session_jwt`), `pid`, `role`, `photo_consent`, `helper_perms` в ответе `miniapp_auth`, payload `{initData}` у `auth_refresh`, «breaking change = major» для перехода на `session_jwt` (Р346), очистка очереди записей при закрытии (§14.17, Р380).
 > Полная правка тела по этому решению — отдельным пакетом; до неё действует эта врезка.
 
 ## 4. R344 (задача 4)
@@ -86,26 +87,29 @@ Hash main: bc289d4. Окно ПРОЕКТИРОВЩИК, тип ИССЛЕДОВ
 R-2026-11-29 §1: «вход по initData на каждом запросе … выключается»; токен несёт pid. У нового пользователя pid ещё нет: экраны onboarding/status, first-launch, consents, texts работают до его появления.
 Вопрос: эти маршруты онбординга продолжают проверять initData и после выключения, так? Какой срок initData у них: 24 ч (как сейчас) или 60 мин (как у POST /auth)?
 Плюсы 24 ч: длинная анкета и Чек-Ап не обрываются. Минус: окно кражи initData длиннее. Плюс 60 мин: один срок initData во всём продукте. Мнение: 60 мин, при истечении — экран «Откройте приложение заново».
+Ответ: решение Автора 29.11, вариант В — POST /auth выдаёт токен «до участника» по tg_user_id (typ=pre_participant), после first-launch клиент сразу получает токен с pid; сроки те же (60 мин, продление, потолок 24 ч), initData только на входе (R-2026-11-29 §1, §3 п.15). Список маршрутов онбординга сверяет jwt-2c.
 
 В2. Очередь записей при закрытии Mini App.
 Канон: проверено 14-data:100 §14.17, :454 R380, :386 INV-B14-JWT-NO-DATALOSS — противоречит: «IndexedDB очищается на закрытие Mini App» и «очистка при Telegram.WebApp.close()» против R-2026-11-29 §1 «экран "Откройте приложение заново"; записи ждут в очереди».
 Если при закрытии чистить всё, записи пропадут ровно в том случае, ради которого очередь и нужна.
 Вопрос: при закрытии приложения очередь записей сохраняется, а чистится только кэш данных (всё — при смене tg_user_id), так? Мнение: да. Как устроена очередь в коде T5-B — не проверено (область jwt-2c).
+Ответ: закрыт — R-2026-11-29 §1 и §2: при закрытии чистится кэш, очередь сохраняется; при смене tg_user_id очищается всё.
 
 В3. Переход на session_jwt внутри /miniapp/v1.
 Канон: проверено 14-data:279 R346, :314 — противоречит: «breaking change = major; v1 ≥6мес после v2».
 R-2026-11-29 §3 п.9 переходит поэтапно внутри работающего API: сначала api принимает и initData, и JWT, потом выключает initData. Для старого клиента это breaking change. По К-7 решение против канона нужно записать в DECISIONS с цитатой.
 Вопрос: оставляем переход внутри /miniapp/v1 и записываем это как исключение из R346? Мнение: да. /miniapp/v2 только ради входа — это две версии API параллельно ≥6 месяцев.
+Ответ: закрыт — R-2026-11-29 §2 и §3 п.9: переход внутри /miniapp/v1, не major.
 
 ## 6. Для ШТАБА (техника, К-5 — Автору не задаю)
-- Путь входа: 14-data:72 «/miniapp/auth» против :314–315 «/miniapp/v1» + «/auth».
-- Ответ POST /auth: отдавать ли pid; имя поля срока (expires_in) для §3 п.2; нужен ли срок в секундах в ответе refresh.
-- kid: по RFC 7515 это заголовок JWT, а R-2026-11-29 перечисляет его среди содержимого токена. Имя claim «время входа».
-- Rate-limit для /auth/refresh: канон молчит, по умолчанию 60 rpm per pid.
-- miniapp_session (:180): при неотзываемом JWT серверное состояние, видимо, не нужно — решить.
-- Dedup client_op_id 24 ч (:181, :429) и очередь, которая ждёт нового входа дольше 24 ч.
-- R344 — раздел 4.
-- Ключ rate-limit сейчас: AGENT-BRIEF §6 (сводка на main 4995a06) — «окно 1 мин на tg_user_id из проверенной initData». Это подтверждает предположение R-2026-11-29 §3 п.10, но код не открыт.
+- Путь входа: 14-data:72 «/miniapp/auth» против :314–315 «/miniapp/v1» + «/auth». Решил ШТАБ: POST /miniapp/v1/auth (база :314–315); :72 правится по таблице §2.
+- Ответ POST /auth: отдавать ли pid; имя поля срока (expires_in) для §3 п.2; нужен ли срок в секундах в ответе refresh. Решил ШТАБ: POST /auth и /auth/refresh отвечают {session_jwt, expires_in, api_version}; pid не отдавать.
+- kid: по RFC 7515 это заголовок JWT, а R-2026-11-29 перечисляет его среди содержимого токена. Имя claim «время входа». Решил ШТАБ: kid — в заголовке JWT, не среди claims; время входа — claim auth_time; вид токена — claim typ: participant / pre_participant.
+- Rate-limit для /auth/refresh: канон молчит, по умолчанию 60 rpm per pid. Решил ШТАБ: default 60 rpm, per pid; для токена «до участника» — per tg_user_id.
+- miniapp_session (:180): при неотзываемом JWT серверное состояние, видимо, не нужно — решить. Решил ШТАБ: серверное состояние не нужно (JWT не отзывается, доступ проверяется по БД).
+- Dedup client_op_id 24 ч (:181, :429) и очередь, которая ждёт нового входа дольше 24 ч. Открыто → jwt-2c (и карточки).
+- R344 — раздел 4. Открыто → jwt-2c (и карточки).
+- Ключ rate-limit сейчас: AGENT-BRIEF §6 (сводка на main 4995a06) — «окно 1 мин на tg_user_id из проверенной initData». Это подтверждает предположение R-2026-11-29 §3 п.10, но код не открыт. Открыто → jwt-2c (сверка по коду).
 
 ## 7. Не проверено
 - build/miniapp-api-contract.yaml :25–26, :118 (§2 п.5) — область jwt-2b.
@@ -128,5 +132,6 @@ R-2026-11-29 §3 п.9 переходит поэтапно внутри рабо�
 - docs/research/jwt-1.md — 11 767 Б: «—» у 14-data:72 и :245–247 — закрыто здесь.
 - docs/architecture/14-data-durability.md — 54 930 Б: 1–210 jsdelivr + 200–486 Git Bash = целиком.
 - Сверх списка файлов репо: нет. Внешний источник: поиск по core.telegram.org/bots/webapps (query_id — для answerWebAppQuery, необязательное поле).
+- З2 @13143d2: docs/process/PACK.md (метка конца есть); docs/decisions/R-2026-11-29.md целиком (#323: вариант В в §1 и §3 п.15; R346, 14-data:100, R380, R327 — в §2).
 
 КОНЕЦ jwt-2a.md
