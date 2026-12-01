@@ -66,18 +66,61 @@ class FakeClock:
         return self.now
 
 
+class FakePipeline:
+    """pipeline(transaction=True): команды копятся, execute выполняет их разом."""
+
+    def __init__(self, redis: "FakeRedis", transaction: bool) -> None:
+        self.redis = redis
+        self.transaction = transaction
+        self.ops: list[tuple] = []
+
+    def incr(self, key: str) -> "FakePipeline":
+        self.ops.append(("incr", key))
+        return self
+
+    def expire(self, key: str, seconds: int, nx: bool = False) -> "FakePipeline":
+        self.ops.append(("expire", key, seconds, nx))
+        return self
+
+    def execute(self) -> list:
+        self.redis.executes += 1
+        results: list = []
+        for op in self.ops:
+            if op[0] == "incr":
+                self.redis.values[op[1]] = self.redis.values.get(op[1], 0) + 1
+                results.append(self.redis.values[op[1]])
+            else:
+                _, key, seconds, nx = op
+                self.redis.expire_calls.append((key, seconds, nx))
+                if nx and key in self.redis.ttl:
+                    results.append(False)  # EXPIRE NX: срок уже есть — не трогаем
+                    continue
+                self.redis.ttl[key] = seconds
+                self.redis.expires.append((key, seconds))
+                results.append(True)
+        self.ops = []
+        return results
+
+
 class FakeRedis:
     def __init__(self) -> None:
         self.values: dict[str, int] = {}
-        self.expires: list[tuple[str, int]] = []
+        self.ttl: dict[str, int] = {}
+        self.expires: list[tuple[str, int]] = []  # фактически поставленные сроки
+        self.expire_calls: list[tuple[str, int, bool]] = []
+        self.pipelines: list[FakePipeline] = []
+        self.executes = 0
 
-    def incr(self, key: str) -> int:
-        self.values[key] = self.values.get(key, 0) + 1
-        return self.values[key]
+    def pipeline(self, transaction: bool = True) -> FakePipeline:
+        pipe = FakePipeline(self, transaction)
+        self.pipelines.append(pipe)
+        return pipe
 
-    def expire(self, key: str, seconds: int) -> bool:
-        self.expires.append((key, seconds))
-        return True
+    def incr(self, key: str) -> int:  # прямой вызов вне pipeline — запрещён (6.7)
+        raise AssertionError("INCR вне pipeline")
+
+    def expire(self, key: str, seconds: int, nx: bool = False) -> bool:
+        raise AssertionError("EXPIRE вне pipeline")
 
 
 def _headers(user_id: int = USER_A) -> dict[str, str]:
@@ -132,7 +175,7 @@ def test_60_ok_then_61st_429_with_retry_after(make_client):
     assert 1 <= retry <= 60
     assert retry == 45
     assert KEY_TTL_SECONDS == 120
-    assert counter.calls[0] == (f"rl:miniapp:{USER_A}:{MINUTE0}", 120)
+    assert counter.calls[0] == (f"rl:miniapp:t:{USER_A}:{MINUTE0}", 120)
 
 
 def test_seconds_to_next_minute_bounds():
@@ -157,7 +200,7 @@ def test_new_minute_resets_count(make_client):
     assert [client.get(PING, headers=h).status_code for _ in range(3)] == [200, 200, 429]
     clock.now = T0 + 60
     assert client.get(PING, headers=h).status_code == 200
-    assert counter.values[f"rl:miniapp:{USER_A}:{MINUTE0 + 1}"] == 1
+    assert counter.values[f"rl:miniapp:t:{USER_A}:{MINUTE0 + 1}"] == 1
 
 
 def test_counter_error_fail_open_and_clean_log(make_client, caplog):
@@ -228,7 +271,10 @@ def test_redis_counter_expire_only_on_first_incr():
     counter = RedisCounter(fake)
     assert counter.incr("rl:miniapp:1:1", 120) == 1
     assert counter.incr("rl:miniapp:1:1", 120) == 2
+    # EXPIRE NX: срок ставит только первый INCR, второй его не продлевает.
     assert fake.expires == [("rl:miniapp:1:1", 120)]
+    assert all(p.transaction for p in fake.pipelines)
+    assert fake.expire_calls == [("rl:miniapp:1:1", 120, True)] * 2
 
 
 def test_get_counter_empty_url_fail_open(caplog):

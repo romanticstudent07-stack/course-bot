@@ -19,6 +19,36 @@ TEST_USER_ID = 42
 # Недоступная БД (порт 1 на localhost — соединение отклоняется сразу).
 # api_client использует её явно: тесты без БД не должны случайно попасть в DATABASE_URL.
 UNREACHABLE_DSN = "postgresql+psycopg://nobody:nopass@127.0.0.1:1/none"
+# session_jwt (jwt-api-1): тестовый секрет (не короче 32 байт) и kid — только для тестов.
+TEST_JWT_SECRET = "test-only-session-jwt-secret-0123456789abcdef"
+TEST_JWT_KID = "test-k1"
+
+
+def make_session_jwt(
+    sub: str,
+    typ: str = "participant",
+    *,
+    auth_time: int | None = None,
+    iat: int | None = None,
+    exp: int | None = None,
+    kid: str | None = TEST_JWT_KID,
+    secret: str = TEST_JWT_SECRET,
+    alg: str = "HS256",
+) -> str:
+    """Подписать session_jwt для тестов (по умолчанию — как выдаёт api: HS256, kid, 60 мин)."""
+    import jwt
+
+    now = int(time.time())
+    iat = now if iat is None else iat
+    auth_time = iat if auth_time is None else auth_time
+    exp = min(iat + 3600, auth_time + 86400) if exp is None else exp
+    payload = {"sub": sub, "typ": typ, "auth_time": auth_time, "iat": iat, "exp": exp}
+    headers = {"kid": kid} if kid is not None else None
+    return jwt.encode(payload, secret, algorithm=alg, headers=headers)
+
+
+def bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
 
 
 def sign_init_data(fields: dict[str, str], bot_token: str = FAKE_BOT_TOKEN) -> str:
@@ -56,7 +86,10 @@ def api_client():
     from main import app
 
     app.dependency_overrides[get_settings] = lambda: Settings(
-        bot_token=FAKE_BOT_TOKEN, database_url=UNREACHABLE_DSN
+        bot_token=FAKE_BOT_TOKEN,
+        database_url=UNREACHABLE_DSN,
+        session_jwt_secret=TEST_JWT_SECRET,
+        session_jwt_kid=TEST_JWT_KID,
     )
     try:
         yield TestClient(app)
@@ -144,7 +177,10 @@ def db_api_client(db_engine, migrated_db):
     from main import app
 
     app.dependency_overrides[get_settings] = lambda: Settings(
-        bot_token=FAKE_BOT_TOKEN, database_url=migrated_db
+        bot_token=FAKE_BOT_TOKEN,
+        database_url=migrated_db,
+        session_jwt_secret=TEST_JWT_SECRET,
+        session_jwt_kid=TEST_JWT_KID,
     )
     try:
         yield TestClient(app)
