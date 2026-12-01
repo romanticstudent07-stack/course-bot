@@ -4,7 +4,7 @@
 отбрасываются. Пост в тему группы делает бот (bot-sup-1) по строке outbox support_question.
 
 Порядок:
-  0) зависимости роутера miniapp_v1 (main.py): initData → rate_limit — раньше разбора
+  0) зависимости роутера miniapp_v1 (main.py): вход: session_jwt или initData (переходный период) → rate_limit — раньше разбора
      заголовка и тела (401 раньше 422);
   1) до БД: topic_code не из SUPPORT_TOPIC_CODES → 422 SUPPORT_TOPIC_INVALID; затем
      len(text.strip()) < 2, len(text) > 2000 или NUL в тексте → 422 SUPPORT_TEXT_INVALID;
@@ -56,11 +56,11 @@ from app.db.models import SUPPORT_BODY_MAX_LEN, SUPPORT_BODY_MIN_LEN, SUPPORT_TO
 from app.db.session import get_db_session
 from app.notify_ops import _INSERT_OUTBOX
 from app.participant_lock import active_pid_locked
-from app.telegram_init_data import InitDataContext, require_init_data
+from app.session_auth import AuthContext, require_participant
 
 logger = logging.getLogger("app.support")
 
-# Префикс /miniapp/v1, проверка initData и rate-limit — в main.py (роутер miniapp_v1).
+# Префикс /miniapp/v1, вход: session_jwt или initData (переходный период) и rate-limit — в main.py (роутер miniapp_v1).
 router = APIRouter(tags=["support"])
 
 EVENT_TYPE = "support_question"
@@ -255,7 +255,7 @@ def post_support_question(
     body: SupportQuestionIn,
     # Annotated, как в onboarding_form.py: так FastAPI проверяет версию UUID4 (не-v4 → 422).
     client_op_id: Annotated[UUID4, Header(alias=CLIENT_OP_ID_HEADER)],
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
 ) -> SupportQuestionOut:
     try:

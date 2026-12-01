@@ -6,7 +6,7 @@ api-access-1).
             (consents — расширение контракта, решение Автора «2А», docs/DEFECTS-FOUND.md D-10)
   201:      PidCreated {pid: uuid, short_no: "#000123"} — и при создании, и при повторе
             («Идемпотентность через tg_user_id: повторный вызов возвращает существующий pid»)
-  401:      initData невалидна / истекла (require_init_data, PR 1a)
+  401:      вход: session_jwt или initData (переходный период) не пройден (require_auth)
   403:      возрастной гейт: < 18
 
 Вне контракта (docs/DEFECTS-FOUND.md, D-10, D-12):
@@ -43,7 +43,7 @@ api-access-1).
   тот же путь, что ошибка INSERT consent_events (commit не выполняется, pid не создан).
 
 GET /miniapp/v1/onboarding/status (returning-1, D-22; вне контракта до правки DOCS):
-  параметров и тела нет; tg_user_id — только из InitDataContext; только чтение, без commit.
+  параметров и тела нет; tg_user_id — только из контекста входа (AuthContext); только чтение, без commit.
   200, ровно одна форма:
     {"status": "returning", "short_no": "#000123"} — активная строка есть, C0 и C1 действуют;
     {"status": "reconsent", "reasons": [...]} — строка есть, хоть одно не действует
@@ -65,7 +65,7 @@ GET /miniapp/v1/onboarding/status (returning-1, D-22; вне контракта 
     при < 18 строка tg_user_registry не создаётся;
   - B-2: pid создаётся только вместе с согласиями C0 и C1, в одной транзакции;
   - текст согласия выбирает СЕРВЕР (CONSENT_TEXT_KEYS), клиент шлёт только id;
-  - tg_user_id — ТОЛЬКО из проверенного InitDataContext, никогда из тела запроса;
+  - tg_user_id — ТОЛЬКО из проверенного контекста входа (AuthContext), никогда из тела запроса;
   - «сегодня» — дата в SERVER_TIMEZONE (Europe/Moscow), явно, а не по TZ процесса;
   - дата рождения не хранится и не логируется (решение Автора);
   - ip и ua в consent_events не заполняются (NULL): за туннелем IP недостоверен;
@@ -122,11 +122,11 @@ from app.participants import (
     format_short_no,
     get_or_create_participant,
 )
-from app.telegram_init_data import InitDataContext, require_init_data
+from app.session_auth import AuthContext, require_auth
 
 logger = logging.getLogger(__name__)
 
-# Префикс /miniapp/v1 и проверка initData — в main.py (роутер miniapp_v1).
+# Префикс /miniapp/v1 и вход: session_jwt или initData (переходный период) — в main.py (роутер miniapp_v1).
 router = APIRouter(prefix="/onboarding", tags=["onboarding"])
 
 ADULT_AGE_YEARS = 18  # Д-05 / ADD3: today - ДР >= 18 лет
@@ -324,7 +324,7 @@ def read_onboarding_status(session: Session, tg_user_id: int) -> OnboardingStatu
     },
 )
 def onboarding_status(
-    init_data: InitDataContext = Depends(require_init_data),
+    init_data: AuthContext = Depends(require_auth),
     session: Session = Depends(get_db_session),
 ) -> OnboardingStatus:
     tg_user_id = init_data.tg_user_id  # только из проверенной initData
@@ -372,7 +372,7 @@ def onboarding_status(
 )
 def first_launch(
     body: FirstLaunchRequest,
-    init_data: InitDataContext = Depends(require_init_data),
+    init_data: AuthContext = Depends(require_auth),
     settings: Settings = Depends(get_settings),
     session: Session = Depends(get_db_session),
 ) -> PidCreated:
