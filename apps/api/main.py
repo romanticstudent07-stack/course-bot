@@ -5,8 +5,10 @@
 
 Маршруты:
   GET  /healthz                              — liveness (без initData, без rate-limit)
+  POST /miniapp/v1/auth                      — вход: initData (60 мин) → session_jwt (jwt-api-1)
+  POST /miniapp/v1/auth/refresh              — продление по живому session_jwt (Bearer), потолок 24 ч
   POST /miniapp/v1/onboarding/first-launch   — SEAM-1: создание/поиск участника
-                                               (tg_user_registry), initData проверяется
+                                               (tg_user_registry); вход: session_jwt или initData (переходный период)
   GET  /miniapp/v1/consents                  — свои согласия (1e-2), только чтение
   GET  /miniapp/v1/texts/{key}               — текст из text_registry по ключу (1d)
   POST /miniapp/v1/texts/bulk                — пачка текстов по списку ключей (1d)
@@ -31,8 +33,11 @@
                                                без rate-limit
 
 Все маршруты /miniapp/v1/** подключаются ТОЛЬКО через miniapp_v1 — у него
-зависимости require_init_data (HMAC + TTL) и затем rate_limit (B-1: Redis,
-RATE_LIMIT_PER_MINUTE на tg_user_id, fail-open). Новые роутеры Mini App добавлять сюда же.
+зависимости require_auth (вход: session_jwt или initData (переходный период),
+app/session_auth.py) и затем rate_limit (B-1: Redis, RATE_LIMIT_PER_MINUTE на pid или
+tg_user_id, fail-open). Новые роутеры Mini App добавлять сюда же.
+Исключение — /miniapp/v1/auth и /miniapp/v1/auth/refresh (routers/auth.py): отдельный роутер
+без зависимостей miniapp_v1, у каждого свой порядок проверок и своё окно rate-limit (Ш-18).
 
 Контент дня (apps/api/content) загружается и проверяется в create_app:
 битый контент → исключение DayContentError, api не стартует (iter2-api-1).
@@ -52,6 +57,7 @@ from app.errors import install_error_handlers
 from app.onboarding_form_config import get_onboarding_form_config
 from app.rate_limit import rate_limit
 from app.routers import (
+    auth,
     checkup,
     consents,
     day,
@@ -64,18 +70,18 @@ from app.routers import (
     support,
     texts,
 )
-from app.telegram_init_data import require_init_data
+from app.session_auth import require_auth
 
 
 def build_miniapp_v1_router(*routers: APIRouter) -> APIRouter:
-    """Общий роутер /miniapp/v1/**: require_init_data, затем rate_limit на КАЖДОМ маршруте.
+    """Общий роутер /miniapp/v1/**: require_auth, затем rate_limit на КАЖДОМ маршруте.
 
-    Порядок важен: без валидной initData — 401 раньше 429, счётчик не трогается.
-    rate_limit сам зависит от require_init_data; FastAPI кэширует результат в запросе.
+    Порядок важен: без валидного входа (session_jwt или initData) — 401 раньше 429, счётчик
+    не трогается. rate_limit сам зависит от require_auth; FastAPI кэширует результат в запросе.
     """
     miniapp_v1 = APIRouter(
         prefix="/miniapp/v1",
-        dependencies=[Depends(require_init_data), Depends(rate_limit)],
+        dependencies=[Depends(require_auth), Depends(rate_limit)],
     )
     for router in routers:
         miniapp_v1.include_router(router)
@@ -104,8 +110,10 @@ def create_app() -> FastAPI:
     )
     install_error_handlers(app)
     app.include_router(health.router)
+    # /miniapp/v1/auth и /auth/refresh — без зависимостей miniapp_v1 (Ш-18, jwt-api-1).
+    app.include_router(auth.router)
 
-    # /miniapp/v1/** — проверка initData и rate-limit на уровне роутера, для всех маршрутов.
+    # /miniapp/v1/** — вход (session_jwt или initData, переходный период) и rate-limit на уровне роутера, для всех маршрутов.
     app.include_router(
         build_miniapp_v1_router(
             onboarding.router,
