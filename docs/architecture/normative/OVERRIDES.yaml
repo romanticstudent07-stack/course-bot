@@ -236,6 +236,18 @@ overrides:
     rationale: "Имя вида ключа в реализации course-bot (day_keys.py, pause-api-a2). Смысл рецепта не меняется: один ключ на участника и client_op_id."
     status: closed
 
+  # ---------- AD-05 — продление session_jwt в клиенте (R370/R371) ----------
+  - id: AD-05
+    source: "docs/decisions/R-2026-11-29.md §1, §2; research jwt-2c §7"
+    path: I4.mini_app_client.R370_R371_silent_reauth
+    old_value: "periodic every 45min; pre_expiry 5min before token exp; pre_action before finalize/upload/export; on_401_from_reauth: reconnect prompt"
+    canonical:
+      periodic: "нет"
+      pre_expiry: "за 5 мин до exp по expires_in и при возврате в приложение"
+      pre_action: "остаток < 60 с → сначала продление; перед отчётом, рефлексией, паузой"
+      on_401_from_reauth: "POST /miniapp/v1/auth (initData не старше 60 мин) и один повтор; иначе экран «Откройте приложение заново»"
+      keeps: "never_silent_fail; RISK-L-18"
+
 # ============================================================
 # КОНЕЦ РЕЕСТРА
 # ============================================================
