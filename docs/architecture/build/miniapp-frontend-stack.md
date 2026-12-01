@@ -22,7 +22,7 @@ doc_version: "скелет v0"
 
 ## Telegram Web App SDK — ключевые API
 
-- `WebApp.initData` (raw string) + `WebApp.initDataUnsafe` (parsed) — передавать на бэкенд **строку `initData`** (заголовок `X-Telegram-Init-Data`), не `initDataUnsafe`.
+- `WebApp.initData` (raw string) + `WebApp.initDataUnsafe` (parsed) — передавать на бэкенд **строку `initData`** (заголовок `X-Telegram-Init-Data`, только в `POST /miniapp/v1/auth`), не `initDataUnsafe`.
 - `WebApp.BottomButton` (ранее `MainButton`, Bot API 10.1) — основная нижняя кнопка.
 - `WebApp.BackButton` — верхняя кнопка «назад».
 - `WebApp.HapticFeedback.notificationOccurred('success'|'warning'|'error')` — тактильные ответы.
@@ -32,14 +32,14 @@ doc_version: "скелет v0"
 
 ## Аутентификация
 
-Каждый запрос к `/miniapp/v1/**` идёт с заголовком `X-Telegram-Init-Data: <raw initData string>`. Сервер:
+Вход: `POST /miniapp/v1/auth` с заголовком `X-Telegram-Init-Data: <raw initData string>` → `session_jwt`; остальные запросы к `/miniapp/v1/**` — с заголовком `Authorization: Bearer <session_jwt>` (R-2026-11-29). На входе сервер:
 
 1. Разбирает `initData` на пары ключ-значение.
 2. Строит **data-check-string** — все пары кроме `hash`, отсортированные по ключу, соединённые `\n`.
 3. Ключ HMAC: `secret_key = HMAC-SHA256(key="WebAppData", msg=bot_token)`.
 4. Считает `expected_hash = HMAC-SHA256(key=secret_key, msg=data_check_string)`, сравнивает с `hash`.
-5. Проверяет `auth_date` (TTL 24 часа стандарт, но можно ужесточить до 1 часа для чувствительных операций — рекомендация [Askerov](https://www.linkedin.com/pulse/telegram-mini-apps-tma-under-hood-architecture-tech-stack-askerov-jw8pe)).
-6. Разбирает `user` (JSON) → `tg_user_id`, ищет в `tg_user_registry` → `pid`. Если нет — first-launch, идёт в SEAM-1.
+5. Проверяет `auth_date` (не старше 60 мин — R-2026-11-29 §1; 1 час для чувствительных операций — Р-12, при появлении маршрутов — рекомендация [Askerov](https://www.linkedin.com/pulse/telegram-mini-apps-tma-under-hood-architecture-tech-stack-askerov-jw8pe)).
+6. Разбирает `user` (JSON) → `tg_user_id`, ищет в `tg_user_registry` → `pid`. Есть активный участник — `session_jwt` с `typ=participant` (`sub`=pid); нет — `typ=pre_participant` (`sub`=tg_user_id), клиент идёт в SEAM-1; после first-launch — токен с pid (R-2026-11-29 §1). 7. Ответ `{session_jwt, expires_in, api_version}`; токен — только в памяти; продление `POST /miniapp/v1/auth/refresh` за 5 мин до конца (по `expires_in`, не по часам телефона) и при возврате в приложение; одно продление за раз, остальные запросы ждут.
 
 **Никогда не доверять клиенту** — предупреждение в [Telegram docs](https://core.telegram.org/bots/webapps).
 
@@ -63,7 +63,7 @@ report-uri /security/csp-report;
 
 - IndexedDB через **dexie** — кэш конфига текстов, черновиков рефлексий и очереди записи.
 - Каждое действие пользователя → **`client_op_id: uuid v4`** генерируется на клиенте и хранится 24 часа в IndexedDB. Backend отклоняет повтор с тем же `client_op_id` (`money_ops_idempotent`, `buttons_idempotent`).
-- Тихая переавторизация: при `401` — вызов `Telegram.WebApp.close()` + всплывающая инструкция «переоткрыть кнопкой меню».
+- При `401` (R-2026-11-29 §3 п.8): токен истёк — вход `POST /miniapp/v1/auth`, если initData не старше 60 мин, и один повтор; иначе экран «Откройте приложение заново» (`error.401`). Без цикла; очередь записей не выбрасывается, повтор — с тем же `X-Client-Op-Id`. `403` — отдельно, без продления (кроме `AUTH_PARTICIPANT_REQUIRED`: один `POST /miniapp/v1/auth/refresh` и повтор — Ш-2).
 
 ## Стек в РФ (152-ФЗ)
 

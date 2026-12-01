@@ -30,7 +30,17 @@ components:
       description: |
         Raw initData из Telegram Web App SDK.
         Валидация: HMAC-SHA256, secret_key = HMAC-SHA256("WebAppData", bot_token).
-        TTL auth_date: 24 ч (стандарт), 1 ч (для чувствительных: /erasure, /refund).
+        Только POST /miniapp/v1/auth: auth_date не старше 60 мин (R-2026-11-29 §1). Переходный период (R-2026-11-29 §3 п.9): принимается и на остальных маршрутах, TTL 24 ч (Р-12); убрать при выключении входа по initData. 1 ч для /erasure, /refund — при появлении маршрутов (Р-12).
+    BearerJWT:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        session_jwt (R-2026-11-29; техника — research jwt-2a §6, врезка W1). Заголовок Authorization: Bearer <session_jwt>.
+        Подпись только HS256; другие alg, в том числе none, не принимаются. kid — в заголовке JWT; на время смены ключа действуют два ключа.
+        Claims: sub, typ, auth_time, exp, iat. typ=participant: sub = pid. typ=pre_participant: sub = tg_user_id из проверенной initData (до first-launch).
+        Живёт 60 мин; exp не позже auth_time + 24 ч (потолок сессии). Роль, права, доступ (Р-2) и пауза — из БД на каждом запросе.
+        Токен не пишется ни в какие логи; на клиенте — только в памяти.
 
   headers:
     ClientOpId:
@@ -74,7 +84,7 @@ components:
         {status: new} — участника нет или он удалён (erased): тело одинаковое.
         Пустые поля не отдаются. pid не отдаётся никогда.
       properties:
-        status: { type: string, enum: [returning, reconsent, new] }
+        status: { type: string, enum: [returning, reconsent, new, no_access] }
         short_no: { type: string, example: "#000123", description: "Только при returning (формат — PidCreated.short_no)." }
         reasons:
           type: array
@@ -91,9 +101,32 @@ components:
         start_at: { type: string, format: date-time }
         planned_end_at: { type: string, format: date-time }
 
+    SessionToken:
+      type: object
+      required: [session_jwt, expires_in, api_version]
+      description: "Ответ POST /miniapp/v1/auth и /auth/refresh (jwt-2a §6, W1). pid не отдаётся."
+      properties:
+        session_jwt: { type: string }
+        expires_in: { type: integer, minimum: 1, description: "Секунд до exp по часам сервера; клиент считает от него, а не от своих часов (R-2026-11-29 §3 п.2)" }
+        api_version: { type: string, example: "v1", description: "Константа v1 (Ш-22)" }
+
   responses:
     Unauthorized:
-      description: "initData невалидна / истекла"
+      description: |
+        Вход не пройден (формат Error). Коды:
+        AUTH_TOKEN_MISSING — нет Authorization: Bearer;
+        AUTH_TOKEN_INVALID — подпись, alg, kid, typ или формат не годятся, или pid токена нет в tg_user_registry;
+        AUTH_TOKEN_EXPIRED — session_jwt истёк; продлить нельзя, нужен новый вход POST /miniapp/v1/auth;
+        AUTH_SESSION_EXPIRED — потолок 24 ч от входа (только /auth/refresh);
+        TG_INIT_MISSING / TG_INIT_INVALID — POST /miniapp/v1/auth и переходный период: initData нет, невалидна или старше срока (коды прежние — STATE «Решения Автора»).
+        Клиент повторяет запрос один раз после нового токена, без цикла; записи остаются в очереди, повтор — с тем же X-Client-Op-Id.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: |
+        Вход пройден, вид токена не подходит (R-2026-11-29 §3 п.15), формат Error; доступ (Р-2) — как сейчас, отдельного 403 JWT не вводит (Ш-3):
+        AUTH_PARTICIPANT_REQUIRED — токен typ=pre_participant на маршруте участника; клиент делает один POST /miniapp/v1/auth/refresh и повтор (Ш-2).
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -109,16 +142,52 @@ components:
         Сервис временно недоступен (fail closed), формат Error:
         SERVICE_UNAVAILABLE — БД недоступна;
         SERVICE_MISCONFIGURED — сервер настроен неверно (пустой BOT_TOKEN,
-        неизвестный SERVER_TIMEZONE, нет текста согласия в text_registry).
+        неизвестный SERVER_TIMEZONE, нет текста согласия в text_registry, нет ключа подписи session_jwt).
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
 
 security:
-  - TelegramInitData: []
+  - BearerJWT: []
+  - TelegramInitData: []   # переходный период R-2026-11-29 §3 п.9; убрать при выключении
 
 # ---------------- Пути ----------------
 paths:
+
+  # ---------------- Вход (R-2026-11-29; jwt-2a §6, W1) ----------------
+  /miniapp/v1/auth:
+    post:
+      summary: "Вход: initData → session_jwt (R-2026-11-29 §1)"
+      security: [{ TelegramInitData: [] }]
+      description: |
+        Тела нет; initData — в заголовке X-Telegram-Init-Data (Ш-5), auth_date не старше 60 мин.
+        Есть активный участник с tg_user_id из initData → typ=participant, sub=pid; нет → typ=pre_participant, sub=tg_user_id.
+        auth_time — время этого входа (новая сессия, потолок 24 ч). pid в ответе не отдаётся.
+        Доступ (Р-2) здесь не проверяется — как сейчас, на маршрутах: first-launch → 403 ACCESS_NOT_GRANTED, status → no_access.
+        Rate-limit 10/мин (R328) — отдельное окно, ключ — tg_user_id из проверенной initData; 401 раньше 429 (Ш-9).
+        Ответ с Cache-Control: no-store; токен и initData в логи не пишутся.
+      responses:
+        "200": { description: "Токен выдан", content: { application/json: { schema: { $ref: "#/components/schemas/SessionToken" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /miniapp/v1/auth/refresh:
+    post:
+      summary: "Продление по живому session_jwt (R-2026-11-29 §1)"
+      security: [{ BearerJWT: [] }]
+      description: |
+        Тела нет; initData не принимается. Только живой токен; истёкший → 401 AUTH_TOKEN_EXPIRED (новый вход — POST /miniapp/v1/auth).
+        Новый токен: auth_time переносится из старого; exp = min(сейчас + 3600, auth_time + 86400).
+        Потолок: новый exp равен auth_time + 86400 и не позже exp старого → 401 AUTH_SESSION_EXPIRED.
+        Старый токен действует до своего exp и новым не отменяется (§3 п.1).
+        typ и sub нового токена: сервер заново ищет активного участника по tg_user_id (из sub или по pid старого токена); есть — typ=participant, sub=pid; нет, в том числе tombstoned, — typ=pre_participant, sub=tg_user_id (Ш-1, Ш-4).
+        Rate-limit 60/мин (R328; jwt-2a §6): typ=participant — по pid, typ=pre_participant — по tg_user_id.
+        Ответ с Cache-Control: no-store.
+      responses:
+        "200": { description: "Новый токен", content: { application/json: { schema: { $ref: "#/components/schemas/SessionToken" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
   # ---------------- Онбординг (SEAM-1) ----------------
   /miniapp/v1/onboarding/first-launch:
@@ -126,7 +195,7 @@ paths:
       summary: "Первый запуск Mini App — создание pid (SEAM-PATCH-1)"
       description: |
         Возрастной гейт → согласия → создание pid (INV-AGE-GATE-BEFORE-PID, ADD3 ERRATA).
-        Порядок на сервере: initData → тело запроса → возраст (без БД; < 18 → 403)
+        Порядок на сервере: вход (session_jwt typ pre_participant или participant; в переходный период — initData) → тело запроса → возраст (без БД; < 18 → 403)
         → обязательные согласия C0 и C1 (нет → 422) → одна транзакция: тексты согласий
         из text_registry → участник (pid, short_no) → события согласий give.
         Место оплаты в этом порядке не решено (course-bot D-10).
@@ -160,7 +229,7 @@ paths:
         "201": { description: "Создан или уже существует (тот же pid и short_no)", content: { application/json: { schema: { $ref: "#/components/schemas/PidCreated" }}}}
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403":
-          description: "Возрастной гейт: < 18 (AGE_GATE_UNDERAGE). pid не создаётся."
+          description: "AGE_GATE_UNDERAGE — возрастной гейт < 18; ACCESS_NOT_GRANTED — доступ не выдан (Р-2). pid не создаётся."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -181,7 +250,7 @@ paths:
     get:
       summary: "Кто открыл Mini App: returning / reconsent / new (course-bot D-22)"
       description: |
-        Параметров и тела нет; tg_user_id — только из проверенной initData. Только чтение.
+        Параметров и тела нет; tg_user_id — только из проверенного входа: sub токена typ=pre_participant или tg_user_registry по pid токена typ=participant (R-2026-11-29 §1); в переходный период — из проверенной initData. Только чтение.
         Согласие действует, если последнее событие по нему — give и снимок текста
         (text_snapshot) равен текущему тексту ключа в text_registry; ver_of_text — не критерий.
         Решение — только по consent_events и text_registry; participant_state не используется (INV-1).
@@ -227,6 +296,7 @@ paths:
       responses:
         "200": { description: "Состояние", content: { application/json: { schema: { type: object, required: [submitted, created_at], properties: { submitted: { type: boolean }, created_at: { type: [string, "null"], format: date-time } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "PARTICIPANT_NOT_FOUND", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
@@ -253,6 +323,7 @@ paths:
       responses:
         "200": { description: "Анкета принята или повтор", content: { application/json: { schema: { type: object, required: [created_at], properties: { created_at: { type: string, format: date-time } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "PARTICIPANT_NOT_FOUND", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: "RECONSENT_REQUIRED / ONBOARDING_FORM_EXISTS / IDEMPOTENCY_CONFLICT", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "422": { description: "VALIDATION_ERROR (details.errors: [{loc, type}], без значений полей)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -287,6 +358,7 @@ paths:
       responses:
         "200": { description: "OK" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
 
   # ---------------- Дневной модуль (Блок 3) ----------------
@@ -299,6 +371,15 @@ paths:
       summary: "Отправить отчёт дня"
       parameters: [{ in: header, name: X-Client-Op-Id, required: true, schema: { type: string, format: uuid }}]
       # TODO: request body, П-31 (day_counting: on_confirmed_db_write)
+
+  /miniapp/v1/day/test-enter:
+    post:
+      summary: "Тестовый вход в день (day.py:856; флаг DAY_TEST_ENTRY_ENABLED); только typ=participant; тела нет; ответ TestEnterOut — схема по коду (day.py)"
+      responses: { "202": { description: "принято" }, "200": { description: "already — позиция уже есть" }, "401": { $ref: "#/components/responses/Unauthorized" }, "403": { $ref: "#/components/responses/Forbidden" }, "404": { description: "NOT_FOUND (флаг выключен) / PARTICIPANT_NOT_FOUND" }, "409": { description: "RECONSENT_REQUIRED / DAY_STATE_SYNCING (Retry-After: 1)" }, "503": { description: "SERVICE_UNAVAILABLE / SERVICE_MISCONFIGURED / DAY_CONTENT_MISSING" } }
+  /miniapp/v1/day/marks:
+    put:
+      summary: "Отметка блока дня (day.py:905); только typ=participant; тело DayMarkIn, ответ DayMarkOut — схемы по коду (day.py); успех 200 (status_code в декораторе day.py:905 не задан)"
+      responses: { "401": { $ref: "#/components/responses/Unauthorized" }, "403": { $ref: "#/components/responses/Forbidden" }, "404": { description: "PARTICIPANT_NOT_FOUND" }, "409": { description: "DAY_NOT_STARTED / DAY_NOT_ACTIVE / DAY_CLOSED / DAY_ALREADY_SUBMITTED" }, "200": { description: "отметка сохранена, DayMarkOut" }, "422": { description: "BLOCK_NOT_IN_DAY / невалидное тело" }, "503": { description: "SERVICE_UNAVAILABLE — ошибка БД; DAY_CONTENT_MISSING" } }
 
   # ---------------- Паузы (Р-6а, Р-20; R-2026-11-21; course-bot pause-api-a1, pause-api-a2) ----------------
   /miniapp/v1/pause:
@@ -313,6 +394,7 @@ paths:
       responses:
         "200": { description: "Состояние", content: { application/json: { schema: { type: object, required: [budget_days_left, budget_days_total, cycle_ends_at, pause, can_request, refusal, start_date], properties: { budget_days_left: { type: integer }, budget_days_total: { type: integer }, cycle_ends_at: { type: [string, "null"], format: date-time }, pause: { oneOf: [{ $ref: "#/components/schemas/PauseOut" }, { type: "null" }] }, can_request: { type: boolean }, refusal: { type: [string, "null"] }, start_date: { type: string, format: date, description: "местная дата ближайшей 00:00 по поясу участника (YYYY-MM-DD); есть всегда" } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "PARTICIPANT_NOT_FOUND", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
@@ -345,6 +427,7 @@ paths:
       responses:
         "201": { description: "Заявка создана или повтор", content: { application/json: { schema: { type: object, required: [pause], properties: { pause: { $ref: "#/components/schemas/PauseOut" } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "PARTICIPANT_NOT_FOUND", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: "PAUSE_ALREADY_OPEN / PAUSE_REFUSED (details.reason — причина правил старта или start_date_passed) / IDEMPOTENCY_CONFLICT", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "422": { description: "VALIDATION_ERROR (нет поля, неверная дата, days вне 1..7, op-id не UUID4)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -367,7 +450,7 @@ paths:
                 pause_id: { type: integer, minimum: 1, description: "id паузы из GET /pause (pause.id) — неизменная цель операции" }
       description: |
         Пауза kind user в статусе requested или approved, старт часами ещё не выполнен →
-        событие pause_cancel {pause_id}. Пауза ищется по pid из initData, pause_id и kind user;
+        событие pause_cancel {pause_id}. Пауза ищется по pid из session_jwt (typ=participant), pause_id и kind user;
         чужая или несуществующая пауза → тот же 409 без аудита (чужие паузы не раскрываются).
         Идемпотентность: ключ pause_op:{pid}:{client_op_id}, хэш цели (действие, pause_id).
         Тот же op и та же цель → 202 без нового события; тот же op с другой целью или другим
@@ -377,6 +460,7 @@ paths:
       responses:
         "202": { description: "Принято или повтор", content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [accepted] } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "PARTICIPANT_NOT_FOUND", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: "PAUSE_NOT_CANCELLABLE / IDEMPOTENCY_CONFLICT", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "422": { description: "VALIDATION_ERROR (нет тела, pause_id не целое или < 1, нет op-id или не UUID4)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -399,7 +483,7 @@ paths:
                 pause_id: { type: integer, minimum: 1, description: "id паузы из GET /pause (pause.id) — неизменная цель операции" }
       description: |
         Пауза kind user в статусе active, конец часами ещё не выполнен → событие
-        pause_ended {pause_id, reason: by_participant}. Пауза ищется по pid из initData, pause_id и kind user;
+        pause_ended {pause_id, reason: by_participant}. Пауза ищется по pid из session_jwt (typ=participant), pause_id и kind user;
         чужая или несуществующая пауза → тот же 409 без аудита (чужие паузы не раскрываются).
         Идемпотентность: ключ pause_op:{pid}:{client_op_id}, хэш цели (действие, pause_id).
         Тот же op и та же цель → 202 без нового события; тот же op с другой целью или другим
@@ -409,6 +493,7 @@ paths:
       responses:
         "202": { description: "Принято или повтор", content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [accepted] } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "PARTICIPANT_NOT_FOUND", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: "PAUSE_NOT_ACTIVE / IDEMPOTENCY_CONFLICT", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "422": { description: "VALIDATION_ERROR (нет тела, pause_id не целое или < 1, нет op-id или не UUID4)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -434,6 +519,7 @@ paths:
       responses:
         "200": { description: "Состояние Чек-Апа", content: { application/json: { schema: { type: object, required: [completed, created_at], properties: { completed: { type: boolean }, created_at: { type: [string, "null"], format: date-time } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "PARTICIPANT_NOT_FOUND", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
@@ -448,6 +534,7 @@ paths:
       responses:
         "200": { description: "Принято или повтор", content: { application/json: { schema: { type: object, required: [zone, config_version, created_at], properties: { zone: { type: string, enum: [green, yellow, red] }, config_version: { type: string }, created_at: { type: string, format: date-time } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "PARTICIPANT_NOT_FOUND", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: "RECONSENT_REQUIRED / CHECKUP_EXISTS / IDEMPOTENCY_CONFLICT", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "422": { description: "VALIDATION_ERROR (details.errors: [{loc, type}], без значений полей)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -464,6 +551,7 @@ paths:
       responses:
         "200": { description: "Карточка", content: { application/json: { schema: { type: object, required: [short_no, registered_at, tz, position, lives, measurements], properties: { short_no: { type: string }, registered_at: { type: string, format: date-time }, tz: { type: [string, "null"] }, position: { type: [object, "null"], required: [stage_no, module_no, day_no], properties: { stage_no: { type: integer }, module_no: { type: integer }, day_no: { type: integer } } }, lives: { type: integer, minimum: 0, maximum: 3 }, measurements: { type: object, required: [weight_start_kg, weight_current_kg, checkup_completed, zone_start, zone_last], properties: { weight_start_kg: { type: [number, "null"] }, weight_current_kg: { type: [number, "null"] }, checkup_completed: { type: boolean }, zone_start: { enum: [green, yellow, red, null] }, zone_last: { enum: [green, yellow, red, null] } } } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "PARTICIPANT_NOT_FOUND", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
@@ -478,6 +566,7 @@ paths:
       responses:
         "200": { description: "Слои", content: { application/json: { schema: { type: object, required: [layers], properties: { layers: { type: array, items: { type: object, required: [layer, metric, baseline, recent], properties: { layer: { enum: [anthro, wellbeing, checkup, functional] }, metric: { enum: [weight_kg, wellbeing_code, inflammation_zone, null] }, baseline: { type: [object, "null"], required: [value, at], properties: { value: { type: [number, string] }, at: { type: string, format: date-time } } }, recent: { type: array, maxItems: 5, items: { type: object, required: [value, at], properties: { value: { type: [number, string] }, at: { type: string, format: date-time } } } } } } } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "PARTICIPANT_NOT_FOUND", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
@@ -529,6 +618,12 @@ paths:
       summary: "Заявка на возврат"
       parameters: [{ in: header, name: X-Client-Op-Id, required: true, schema: { type: string, format: uuid }}]
 
+  # ---------------- Помощь (Р-19) ----------------
+  /miniapp/v1/support/question:
+    post:
+      summary: "Вопрос в поддержку (Р-19; support.py:242); только typ=participant; заголовок X-Client-Op-Id; ответ 201 SupportQuestionOut — схема по коду (support.py:242–252)"
+      responses: { "201": { description: "вопрос принят, SupportQuestionOut" }, "401": { $ref: "#/components/responses/Unauthorized" }, "403": { $ref: "#/components/responses/Forbidden" }, "404": { description: "PARTICIPANT_NOT_FOUND" }, "409": { description: "RECONSENT_REQUIRED" }, "422": { description: "VALIDATION_ERROR / SUPPORT_TOPIC_INVALID / SUPPORT_TEXT_INVALID" }, "429": { description: "RATE_LIMITED / SUPPORT_TOO_FREQUENT, заголовок Retry-After" }, "503": { description: "SERVICE_UNAVAILABLE / SERVICE_MISCONFIGURED" } }
+
   # ---------------- Тексты (Б9 + И4) ----------------
   /miniapp/v1/texts/{key}:
     get:
@@ -552,7 +647,7 @@ paths:
     post:
       summary: "Report-URI CSP"
       description: "application/csp-report"
-      security: []          # без initData
+      security: []          # без входа: ни session_jwt, ни initData
       # TODO: body
 
 # ---------------- CSP-заголовок (E2 ERRATA) ----------------
