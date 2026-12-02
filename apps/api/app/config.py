@@ -79,6 +79,24 @@ class Settings(BaseSettings):
     # Допуск на расхождение часов: auth_date > now + skew → отказ (решение Автора, PR 1a).
     init_data_future_skew_seconds: int = Field(default=60, ge=0)
 
+    # --- session_jwt (R-2026-11-29) ---
+    # Пусто или короче 32 байт → Bearer и POST /auth: 503 SERVICE_MISCONFIGURED, ERROR в лог.
+    session_jwt_secret: SecretStr = SecretStr("")
+    session_jwt_kid: str = "k1"
+    # Смена ключа: старый ключ, только проверка (подписи им нет).
+    session_jwt_secret_prev: SecretStr = SecretStr("")
+    session_jwt_kid_prev: str = ""
+    session_jwt_ttl_seconds: int = Field(default=3600, ge=60)
+    # Потолок сессии от первого входа (auth_time переносится в каждый новый токен).
+    session_max_age_seconds: int = Field(default=86400, ge=3600)
+    session_jwt_leeway_seconds: int = Field(default=30, ge=0)
+    # Свежесть initData на входе POST /miniapp/v1/auth (60 мин от auth_date).
+    auth_init_data_max_age_seconds: int = Field(default=3600, ge=1)
+    auth_rate_limit_per_minute: int = Field(default=10, ge=1)
+    auth_refresh_rate_limit_per_minute: int = Field(default=60, ge=1)
+    # Переходный режим: вход по initData на каждом запросе. Выключение — переменной, без пересборки.
+    init_data_fallback_enabled: bool = True
+
     # --- Часовой пояс (SERVER-IRONCLAD.md) ---
     server_timezone: str = "Europe/Moscow"
 

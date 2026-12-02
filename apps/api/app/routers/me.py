@@ -1,6 +1,6 @@
 """/miniapp/v1/me/* — карточка участника и Карта изменений (api-i3-3).
 
-initData и rate-limit — роутер miniapp_v1 в main.py. Оба GET только читают: замка нет,
+вход: session_jwt или initData (переходный период) и rate-limit — роутер miniapp_v1 в main.py. Оба GET только читают: замка нет,
 согласия не проверяются (как GET /checkup/status); перед ответом — rollback.
 pid — только find_active_participant(tg_user_id из initData); нет активного участника
 (или tombstoned) → 404 PARTICIPANT_NOT_FOUND. SQLAlchemyError → 503 SERVICE_UNAVAILABLE,
@@ -41,11 +41,11 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db_session
 from app.participants import find_active_participant, format_short_no
 from app.routers.day import DEFAULT_LIVES
-from app.telegram_init_data import InitDataContext, require_init_data
+from app.session_auth import AuthContext, require_participant
 
 logger = logging.getLogger("app.me")
 
-# Префикс /miniapp/v1, проверка initData и rate-limit — в main.py (роутер miniapp_v1).
+# Префикс /miniapp/v1, вход: session_jwt или initData (переходный период) и rate-limit — в main.py (роутер miniapp_v1).
 router = APIRouter(tags=["me"])
 
 RECENT_LIMIT = 5
@@ -263,7 +263,7 @@ _RESPONSES: dict[int | str, dict[str, Any]] = {
 
 @router.get("/me/card", response_model=CardOut, responses=_RESPONSES)
 def get_me_card(
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
 ) -> CardOut:
     return _read(session, ctx.tg_user_id, "me/card", _load_card)
@@ -271,7 +271,7 @@ def get_me_card(
 
 @router.get("/me/change-map", response_model=ChangeMapOut, responses=_RESPONSES)
 def get_me_change_map(
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
 ) -> ChangeMapOut:
     return _read(session, ctx.tg_user_id, "me/change-map", _load_change_map)

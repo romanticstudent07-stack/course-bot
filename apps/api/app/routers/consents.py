@@ -2,7 +2,7 @@
 
 Контракт: build/miniapp-api-contract.yaml → GET /miniapp/v1/consents
   200: [Consent {id, given_at, revoked_at, legal_status}]
-  401: initData невалидна / истекла (require_init_data, роутер miniapp_v1 в main.py)
+  401: вход: session_jwt или initData (переходный период) не пройден (require_auth, роутер miniapp_v1 в main.py)
 Вне контракта: 503 SERVICE_UNAVAILABLE — БД недоступна (как first-launch, D-12).
 
 Правила:
@@ -40,11 +40,11 @@ from app.db.models import (
 )
 from app.db.session import get_db_session
 from app.participants import find_active_participant
-from app.telegram_init_data import InitDataContext, require_init_data
+from app.session_auth import AuthContext, require_auth
 
 logger = logging.getLogger(__name__)
 
-# Префикс /miniapp/v1, проверка initData и rate-limit — в main.py (роутер miniapp_v1).
+# Префикс /miniapp/v1, вход: session_jwt или initData (переходный период) и rate-limit — в main.py (роутер miniapp_v1).
 router = APIRouter(tags=["consents"])
 
 
@@ -144,7 +144,7 @@ def read_consents(session: Session, tg_user_id: int) -> list[ConsentOut]:
     },
 )
 def get_consents(
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_db_session),
 ) -> list[ConsentOut]:
     try:

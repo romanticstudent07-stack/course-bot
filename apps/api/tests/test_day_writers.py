@@ -4,12 +4,11 @@
 замок participant:pid — его commit придержан (session.commit подменён на ожидание события);
 второй стартует и ждёт замок (видно в pg_locks: advisory, granted = false); затем commit
 первого отпускается. Итог согласован: одно событие, один ключ, отметки = последний писатель.
-Д2 (без БД): TestClient, подменены require_init_data, rate_limit, get_settings и
+Д2 (без БД): TestClient, подменены require_auth, rate_limit, get_settings и
 get_db_session (сессия-шпион); флаг выкл. → POST /miniapp/v1/day/test-enter = 404,
 у шпиона 0 обращений.
 """
 import threading
-import time
 import uuid
 from datetime import timedelta, timezone
 
@@ -32,7 +31,7 @@ from app.routers.day import (
     submit_day_report,
 )
 from app.routers.onboarding import register_with_consents
-from app.telegram_init_data import InitDataContext, TelegramUser, require_init_data
+from app.session_auth import AuthContext, require_auth
 from tests.conftest import FAKE_BOT_TOKEN, UNREACHABLE_DSN, wait_for_lock_waiter
 
 
@@ -242,8 +241,8 @@ def _client(app, spy: _SpySession, enabled: bool):
     app.dependency_overrides[get_settings] = lambda: Settings(
         bot_token=FAKE_BOT_TOKEN, database_url=UNREACHABLE_DSN, day_test_entry_enabled=enabled
     )
-    app.dependency_overrides[require_init_data] = lambda: InitDataContext(
-        user=TelegramUser(id=4242), auth_date=int(time.time())
+    app.dependency_overrides[require_auth] = lambda: AuthContext(
+        kind="init_data", tg_user_id=4242, pid=None, auth_time=None
     )
     app.dependency_overrides[rate_limit] = lambda: None
     app.dependency_overrides[get_db_session] = lambda: spy

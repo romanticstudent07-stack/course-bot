@@ -1,6 +1,6 @@
 """/miniapp/v1/onboarding/form* — анкета онбординга (api-i3-2; Р-16, Р-17).
 
-initData и rate-limit — роутер miniapp_v1 в main.py. Конфиг — app.onboarding_form_config
+вход: session_jwt или initData (переходный период) и rate-limit — роутер miniapp_v1 в main.py. Конфиг — app.onboarding_form_config
 (form.json и cities.csv в репо); ошибка конфига в маршруте → 503 SERVICE_MISCONFIGURED.
 
 GET /onboarding/form/config — БД не нужна, участник не обязателен:
@@ -64,11 +64,11 @@ from app.onboarding_form_config import (
 )
 from app.participant_lock import active_pid_locked
 from app.participants import find_active_participant
-from app.telegram_init_data import InitDataContext, require_init_data
+from app.session_auth import AuthContext, require_auth, require_participant
 
 logger = logging.getLogger("app.onboarding_form")
 
-# Префикс /miniapp/v1, проверка initData и rate-limit — в main.py (роутер miniapp_v1).
+# Префикс /miniapp/v1, вход: session_jwt или initData (переходный период) и rate-limit — в main.py (роутер miniapp_v1).
 router = APIRouter(tags=["onboarding-form"])
 
 CLIENT_OP_ID_HEADER = "X-Client-Op-Id"
@@ -343,7 +343,7 @@ def submit_form(
     },
 )
 def get_onboarding_form_config_route(
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_auth),
     cfg: OnboardingFormConfig = Depends(form_config),
 ) -> FormConfigOut:
     logger.info("onboarding/form/config: tg_user_id=%s status=ok", ctx.tg_user_id)
@@ -359,7 +359,7 @@ def get_onboarding_form_config_route(
     },
 )
 def get_onboarding_form(
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
 ) -> FormStatusOut:
     try:
@@ -397,7 +397,7 @@ def post_onboarding_form(
     body: FormSubmitIn,
     # Annotated, как в checkup.py: так FastAPI проверяет версию UUID4 (не-v4 → 422).
     client_op_id: Annotated[UUID4, Header(alias=CLIENT_OP_ID_HEADER)],
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
     cfg: OnboardingFormConfig = Depends(form_config),
 ) -> FormSubmitOut:

@@ -8,7 +8,7 @@ submit — после замка participant:pid, в GET — в начале rea
 очередь — функции day_clock; свои сравнения моментов — только в UTC (docstring day_clock).
 tz — из participant_state тем же SELECT; пустой tz передаётся в day_clock как есть.
 
-initData и rate-limit — роутер miniapp_v1 в main.py.
+вход: session_jwt или initData (переходный период) и rate-limit — роутер miniapp_v1 в main.py.
 Общие правила:
   - pid — ТОЛЬКО по tg_user_id из проверенной initData (find_active_participant);
     pid и day_started_at из тела запроса не берутся никогда (лишние поля игнорируются);
@@ -148,11 +148,11 @@ from app.db.session import get_db_session
 from app.participant_lock import active_pid_locked
 from app.participants import find_active_participant
 from app.projector import EVENT_KIND_DAY_ENTERED, EVENT_KIND_DAY_REPORT_SUBMITTED
-from app.telegram_init_data import InitDataContext, require_init_data
+from app.session_auth import AuthContext, require_participant
 
 logger = logging.getLogger(__name__)
 
-# Префикс /miniapp/v1, проверка initData и rate-limit — в main.py (роутер miniapp_v1).
+# Префикс /miniapp/v1, вход: session_jwt или initData (переходный период) и rate-limit — в main.py (роутер miniapp_v1).
 router = APIRouter(tags=["day"])
 
 DEFAULT_LIVES = 3  # DEFAULT колонки participant_state.lives
@@ -829,7 +829,7 @@ def submit_day_report(
     },
 )
 def get_day_current(
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
     content: DayContent = Depends(get_day_content),
     settings: Settings = Depends(get_settings),
@@ -866,7 +866,7 @@ def get_day_current(
 )
 def post_day_test_enter(
     response: Response,
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
     content: DayContent = Depends(get_day_content),
     settings: Settings = Depends(get_settings),
@@ -916,7 +916,7 @@ def post_day_test_enter(
 )
 def put_day_marks(
     body: DayMarkIn,
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
     content: DayContent = Depends(get_day_content),
 ) -> DayMarkOut:
@@ -960,7 +960,7 @@ def post_day_report_submit(
     # Annotated, а не «= Header(...)»: в форме с default FastAPI 0.141 теряет проверку версии
     # UUID4 (uuid1 проходит); в Annotated — 422 на не-v4 (api-3).
     client_op_id: Annotated[UUID4, Header(alias=CLIENT_OP_ID_HEADER)],
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
     content: DayContent = Depends(get_day_content),
 ) -> DayReportOut:

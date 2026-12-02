@@ -1,6 +1,6 @@
 """/miniapp/v1/checkup/* — Чек-Ап (api-i3-1, api-i3-4).
 
-initData и rate-limit — роутер miniapp_v1 в main.py. Конфиг — app.checkup_config (файл в репо).
+вход: session_jwt или initData (переходный период) и rate-limit — роутер miniapp_v1 в main.py. Конфиг — app.checkup_config (файл в репо).
 
 GET /checkup/config — БД не нужна, участник не обязателен; гейта Legal здесь нет
 (карточка api-i3-1, «Канон и решения» (б)):
@@ -65,11 +65,11 @@ from app.consent_status import (
 from app.db.session import get_db_session
 from app.participant_lock import active_pid_locked
 from app.participants import find_active_participant
-from app.telegram_init_data import InitDataContext, require_init_data
+from app.session_auth import AuthContext, require_participant
 
 logger = logging.getLogger("app.checkup")
 
-# Префикс /miniapp/v1, проверка initData и rate-limit — в main.py (роутер miniapp_v1).
+# Префикс /miniapp/v1, вход: session_jwt или initData (переходный период) и rate-limit — в main.py (роутер miniapp_v1).
 router = APIRouter(tags=["checkup"])
 
 CLIENT_OP_ID_HEADER = "X-Client-Op-Id"
@@ -305,7 +305,7 @@ def submit_checkup(
     },
 )
 def get_checkup_config_route(
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     cfg: CheckupConfig = Depends(get_checkup_config),
 ) -> CheckupConfigOut:
     logger.info("checkup/config: tg_user_id=%s status=ok", ctx.tg_user_id)
@@ -321,7 +321,7 @@ def get_checkup_config_route(
     },
 )
 def get_checkup_status(
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
 ) -> CheckupStatusOut:
     try:
@@ -359,7 +359,7 @@ def post_checkup_submit(
     body: CheckupSubmitIn,
     # Annotated, как в day.py report/submit: так FastAPI проверяет версию UUID4 (не-v4 → 422).
     client_op_id: Annotated[UUID4, Header(alias=CLIENT_OP_ID_HEADER)],
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
     cfg: CheckupConfig = Depends(get_checkup_config),
 ) -> CheckupSubmitOut:

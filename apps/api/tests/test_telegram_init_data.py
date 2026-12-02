@@ -358,6 +358,8 @@ def test_every_miniapp_v1_route_requires_init_data(api_client):
     for path, methods in paths.items():
         if not path.startswith("/miniapp/v1/"):
             continue
+        if path == "/miniapp/v1/auth/refresh":  # jwt-api-1: только Bearer, проверка ниже
+            continue
         url = path.replace("{", "").replace("}", "")  # подставить что-то в path-параметры
         for method in methods:
             r = api_client.request(method.upper(), url)
@@ -365,6 +367,9 @@ def test_every_miniapp_v1_route_requires_init_data(api_client):
             assert r.json()["code"] == "TG_INIT_MISSING", (method, path)
             checked += 1
     assert checked >= 1, "нет ни одного маршрута /miniapp/v1"
+    r = api_client.post("/miniapp/v1/auth/refresh")
+    assert r.status_code == 401
+    assert r.json()["code"] == "AUTH_TOKEN_MISSING"
 
 
 def test_openapi_has_only_expected_public_routes(api_client):

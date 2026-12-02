@@ -1,6 +1,6 @@
 """Пауза курса из Mini App (api-pause-2, T3; Р-6а / Р-20).
 
-Маршруты (префикс /miniapp/v1, initData → общий rate_limit — main.py; своих лимитов нет):
+Маршруты (префикс /miniapp/v1, вход: session_jwt или initData (переходный период) → общий rate_limit — main.py; своих лимитов нет):
   GET  /pause          — бюджет и текущая пауза; ничего не пишет, замок не берёт;
   POST /pause/request  — заявка «с завтра» на 1..7 дней, тело {"days", "start_date"},
                          X-Client-Op-Id (UUID4) → 201;
@@ -92,11 +92,11 @@ from app.db.session import get_db_session
 from app.participant_lock import active_pid_locked
 from app.participants import find_active_participant
 from app.security_events import CLIENT_OP_ID_CONFLICT, record_security_event
-from app.telegram_init_data import InitDataContext, require_init_data
+from app.session_auth import AuthContext, require_participant
 
 logger = logging.getLogger("app.pause")
 
-# Префикс /miniapp/v1, проверка initData и rate-limit — в main.py (роутер miniapp_v1).
+# Префикс /miniapp/v1, вход: session_jwt или initData (переходный период) и rate-limit — в main.py (роутер miniapp_v1).
 router = APIRouter(tags=["pause"])
 
 CLIENT_OP_ID_HEADER = "X-Client-Op-Id"
@@ -683,7 +683,7 @@ _COMMON = {
 
 @router.get("/pause", response_model=PauseStatusOut, responses=_COMMON)
 def get_pause(
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
     now: datetime = Depends(get_now),
 ) -> PauseStatusOut:
@@ -709,7 +709,7 @@ def post_pause_request(
     body: PauseRequestIn,
     # Annotated, как в support.py: так FastAPI проверяет версию UUID4 (не-v4 → 422).
     client_op_id: Annotated[UUID4, Header(alias=CLIENT_OP_ID_HEADER)],
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
     now: datetime = Depends(get_now),
 ) -> PauseRequestOut:
@@ -740,7 +740,7 @@ def post_pause_request(
 def post_pause_cancel(
     body: PauseTargetIn,
     client_op_id: Annotated[UUID4, Header(alias=CLIENT_OP_ID_HEADER)],
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
     now: datetime = Depends(get_now),
 ) -> AcceptedOut:
@@ -764,7 +764,7 @@ def post_pause_cancel(
 def post_pause_resume(
     body: PauseTargetIn,
     client_op_id: Annotated[UUID4, Header(alias=CLIENT_OP_ID_HEADER)],
-    ctx: InitDataContext = Depends(require_init_data),
+    ctx: AuthContext = Depends(require_participant),
     session: Session = Depends(get_db_session),
     now: datetime = Depends(get_now),
 ) -> AcceptedOut:

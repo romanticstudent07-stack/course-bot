@@ -217,11 +217,18 @@ def _error(status_code: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code, "message": message})
 
 
-async def require_init_data(
-    x_telegram_init_data: str | None = Header(default=None, alias=INIT_DATA_HEADER),
-    settings: Settings = Depends(get_settings),
+def verify_init_data(
+    raw: str | None,
+    settings: Settings,
+    *,
+    max_age_seconds: int,
 ) -> InitDataContext:
-    """FastAPI-зависимость для ВСЕХ маршрутов /miniapp/v1/** (подключена в main.py)."""
+    """Проверка сырой initData с HTTP-ошибками: 503 SERVICE_MISCONFIGURED (нет BOT_TOKEN),
+    401 TG_INIT_MISSING / TG_INIT_INVALID. В лог — только причина.
+
+    Общая для require_init_data (TTL INIT_DATA_MAX_AGE_SECONDS, переходный режим) и
+    POST /miniapp/v1/auth (TTL AUTH_INIT_DATA_MAX_AGE_SECONDS, jwt-api-1).
+    """
     bot_token = settings.bot_token.get_secret_value()
     if not bot_token:
         logger.error("initData: BOT_TOKEN не задан — проверка невозможна, запрос отклонён (503)")
@@ -231,7 +238,7 @@ async def require_init_data(
             "Сервис временно недоступен",
         )
 
-    if not x_telegram_init_data or not x_telegram_init_data.strip():
+    if not raw or not raw.strip():
         logger.info("initData отклонён: reason=%s", InitDataReason.MISSING.value)
         raise _error(
             status.HTTP_401_UNAUTHORIZED,
@@ -241,9 +248,9 @@ async def require_init_data(
 
     try:
         ctx = validate_init_data(
-            x_telegram_init_data,
+            raw,
             bot_token=bot_token,
-            max_age_seconds=settings.init_data_max_age_seconds,
+            max_age_seconds=max_age_seconds,
             future_skew_seconds=settings.init_data_future_skew_seconds,
         )
     except InitDataError as exc:
@@ -255,3 +262,17 @@ async def require_init_data(
             "Данные авторизации Telegram недействительны или устарели. Переоткройте Mini App.",
         ) from None
     return ctx
+
+
+async def require_init_data(
+    x_telegram_init_data: str | None = Header(default=None, alias=INIT_DATA_HEADER),
+    settings: Settings = Depends(get_settings),
+) -> InitDataContext:
+    """FastAPI-зависимость: initData из заголовка, TTL INIT_DATA_MAX_AGE_SECONDS.
+
+    С jwt-api-1 маршруты /miniapp/v1/** входят через app.session_auth.require_auth
+    (session_jwt или initData в переходный период); она вызывает verify_init_data напрямую.
+    """
+    return verify_init_data(
+        x_telegram_init_data, settings, max_age_seconds=settings.init_data_max_age_seconds
+    )
