@@ -1,8 +1,14 @@
 // apps/miniapp/src/api/client.ts — HTTP-клиент к backend (/miniapp/v1/**).
 //
-// Правила (AGENTS.md, miniapp-api-contract.yaml):
-//   - на сервер уходит СЫРАЯ строка initData в заголовке X-Telegram-Init-Data;
+// Правила (AGENTS.md, miniapp-api-contract.yaml, R-2026-11-29, карточка jwt-mini-1):
+//   - СЫРАЯ строка initData в заголовке X-Telegram-Init-Data уходит только в POST /auth
+//     и в режиме legacy (/auth ответил 404 — api без входа по токену, до перезапуска);
 //     initDataUnsafe для решений не используется;
+//   - остальные запросы — Authorization: Bearer session_jwt; токен — только переменная этого
+//     модуля: не в хранилищах устройства, не в state React, не в логах, не в тексте ошибок;
+//   - время сессии — только expires_in от сервера и now() (performance.now), часы устройства не нужны;
+//   - одно продление или вход за раз (общий pending); на 401/403 по токену — один повтор;
+//   - при загрузке модуля ничего не выполняется: подписка visibilitychange — в первом ensureSession;
 //   - базовый URL — из VITE_API_BASE_URL (пусто = тот же origin, CSP E2 connect-src 'self');
 //   - state-меняющие вызовы несут X-Client-Op-Id (uuid v4) — идемпотентность (D-17);
 //   - ответ 429: заголовок Retry-After → ApiError.retryAfter (parseRetryAfter, miniapp-sup-1).
@@ -102,14 +108,245 @@ function pickDetails(payload: unknown): Record<string, unknown> | undefined {
   return typeof d === 'object' && d !== null && !Array.isArray(d) ? (d as Record<string, unknown>) : undefined;
 }
 
-export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
+/** Сборка ApiError из ответа с ошибкой: код, сообщение сервера, Retry-After (429), details. */
+function toApiError(response: Response, payload: unknown): ApiError {
+  const err = (payload ?? {}) as { code?: string; message?: string };
+  const retryAfter = response.status === 429 ? parseRetryAfter(response.headers.get('Retry-After')) : null;
+  return new ApiError(
+    response.status,
+    err.code ?? 'HTTP_ERROR',
+    err.message ?? response.statusText,
+    retryAfter,
+    pickDetails(payload),
+  );
+}
+
+/** code из тела ошибки — только строка; иначе пустая строка. */
+function errorCode(payload: unknown): string {
+  if (typeof payload !== 'object' || payload === null) return '';
+  const c = (payload as { code?: unknown }).code;
+  return typeof c === 'string' ? c : '';
+}
+
+function apiUrl(path: string): string {
+  return buildUrl(import.meta.env.VITE_API_BASE_URL ?? '', path);
+}
+
+// ---- Сессия session_jwt (R-2026-11-29, карточка jwt-mini-1 §7) ----
+// Только переменные модуля; при загрузке модуля ничего не выполняется.
+
+type SessionMode = 'unknown' | 'bearer' | 'legacy';
+
+const AUTH_PATH = '/miniapp/v1/auth';
+const REFRESH_PATH = '/miniapp/v1/auth/refresh';
+const REFRESH_BEFORE_MS = 300_000;
+const MIN_LEFT_MS = 60_000;
+
+/** 401 на /auth/refresh, после которых нужен новый вход по initData. */
+const REFRESH_REAUTH_CODES = new Set(['AUTH_TOKEN_EXPIRED', 'AUTH_SESSION_EXPIRED', 'AUTH_TOKEN_INVALID']);
+/** 401 обычного маршрута, после которых — вход и один повтор. */
+const REQUEST_REAUTH_CODES = new Set(['AUTH_TOKEN_EXPIRED', 'AUTH_TOKEN_INVALID']);
+
+let mode: SessionMode = 'unknown';
+let token: string | null = null;
+/** Конец жизни токена, мс по now(). */
+let expiresAt = 0;
+let timer: ReturnType<typeof setTimeout> | null = null;
+let pending: Promise<void> | null = null;
+let visibilityBound = false;
+let now: () => number = () => performance.now();
+
+interface SessionData {
+  session_jwt: string;
+  expires_in: number;
+}
+
+function timeLeft(): number {
+  return expiresAt - now();
+}
+
+function tokenAlive(): boolean {
+  return token !== null && timeLeft() > 0;
+}
+
+function clearTimer(): void {
+  if (timer !== null) {
+    clearTimeout(timer);
+    timer = null;
+  }
+}
+
+/** Сбрасывает токен и таймер; с sent — только если текущий токен тот же. */
+function clearToken(sent?: string): void {
+  if (sent !== undefined && token !== sent) return;
+  token = null;
+  expiresAt = 0;
+  clearTimer();
+}
+
+/** Ответ /auth и /auth/refresh: {session_jwt, expires_in, api_version}. Токен в текст ошибки не идёт. */
+function parseSession(payload: unknown): SessionData {
+  if (typeof payload === 'object' && payload !== null) {
+    const p = payload as { session_jwt?: unknown; expires_in?: unknown };
+    if (
+      typeof p.session_jwt === 'string' &&
+      p.session_jwt !== '' &&
+      typeof p.expires_in === 'number' &&
+      Number.isFinite(p.expires_in) &&
+      p.expires_in > 0
+    ) {
+      return { session_jwt: p.session_jwt, expires_in: p.expires_in };
+    }
+  }
+  throw new Error('session: bad response');
+}
+
+function setToken(s: SessionData): void {
+  token = s.session_jwt;
+  expiresAt = now() + s.expires_in * 1000;
+  clearTimer();
+  if (s.expires_in * 1000 > REFRESH_BEFORE_MS) {
+    timer = setTimeout(() => {
+      timer = null;
+      refreshSession().catch(() => undefined);
+    }, s.expires_in * 1000 - REFRESH_BEFORE_MS);
+  }
+}
+
+/** Общий pending: одно продление или вход за раз; сбрасывается по завершении. */
+function runPending(p: Promise<void>): Promise<void> {
+  const wrapped: Promise<void> = p.finally(() => {
+    if (pending === wrapped) pending = null;
+  });
+  pending = wrapped;
+  return wrapped;
+}
+
+/** Дождаться идущего входа или продления; ошибка наверх, только если живого токена нет (R370). */
+async function waitPending(p: Promise<void>): Promise<void> {
+  try {
+    await p;
+  } catch (err) {
+    if (!tokenAlive()) throw err;
+  }
+}
+
+function bindVisibility(): void {
+  if (visibilityBound || typeof document === 'undefined') return;
+  visibilityBound = true;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') sessionOnVisible();
+  });
+}
+
+/** Вход по initData: POST /auth. Нет initData — запроса нет. 404 — режим legacy до перезапуска. */
+async function authWithInitData(): Promise<void> {
   const initData = readInitData();
-  if (initData) headers[INIT_DATA_HEADER] = initData;
+  if (!initData) return;
+  const response = await fetch(apiUrl(AUTH_PATH), {
+    method: 'POST',
+    headers: { Accept: 'application/json', [INIT_DATA_HEADER]: initData },
+    credentials: 'same-origin',
+  });
+  if (response.status === 404) {
+    mode = 'legacy';
+    return;
+  }
+  mode = 'bearer';
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw toApiError(response, payload);
+  setToken(parseSession(payload));
+}
+
+/** Продление по живому токену sent: POST /auth/refresh. */
+async function doRefresh(sent: string): Promise<void> {
+  const response = await fetch(apiUrl(REFRESH_PATH), {
+    method: 'POST',
+    headers: { Accept: 'application/json', Authorization: `Bearer ${sent}` },
+    credentials: 'same-origin',
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (response.ok) {
+    setToken(parseSession(payload));
+    return;
+  }
+  if (response.status === 404 || (response.status === 401 && REFRESH_REAUTH_CODES.has(errorCode(payload)))) {
+    clearToken(sent);
+    await authWithInitData();
+    return;
+  }
+  throw toApiError(response, payload);
+}
+
+/** Перед запросом: есть живой токен с запасом > 60 с, иначе продление или вход. */
+export async function ensureSession(): Promise<void> {
+  bindVisibility();
+  if (mode === 'legacy') return;
+  if (pending) {
+    await waitPending(pending);
+    return;
+  }
+  if (tokenAlive()) {
+    if (timeLeft() > MIN_LEFT_MS) return;
+    try {
+      await refreshSession();
+    } catch (err) {
+      if (!tokenAlive()) throw err;
+    }
+    return;
+  }
+  clearToken();
+  await runPending(authWithInitData());
+}
+
+/** Продление: только по живому токену; истёк — вход через ensureSession. */
+export async function refreshSession(): Promise<void> {
+  if (mode === 'legacy' || token === null) return;
+  if (pending) {
+    await waitPending(pending);
+    return;
+  }
+  if (!tokenAlive()) {
+    clearToken();
+    return ensureSession();
+  }
+  await runPending(doRefresh(token));
+}
+
+/** Возврат в приложение: истёк — сброс без запроса; осталось < 5 мин — продление. */
+export function sessionOnVisible(): void {
+  if (mode !== 'bearer' || token === null) return;
+  const left = timeLeft();
+  if (left <= 0) {
+    clearToken();
+    return;
+  }
+  if (left < REFRESH_BEFORE_MS) refreshSession().catch(() => undefined);
+}
+
+/** Только для тестов: сброс сессии и подмена часов. */
+export function resetSessionForTests(opts?: { now?: () => number }): void {
+  mode = 'unknown';
+  clearToken();
+  pending = null;
+  const custom = opts?.now;
+  now = custom ?? (() => performance.now());
+}
+
+async function request<T>(path: string, options: RequestOptions, retried = false): Promise<T> {
+  await ensureSession();
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  const sent = mode === 'legacy' ? null : token;
+  if (mode === 'legacy') {
+    const initData = readInitData();
+    if (initData) headers[INIT_DATA_HEADER] = initData;
+  } else if (sent !== null) {
+    headers.Authorization = `Bearer ${sent}`;
+  }
   if (options.clientOpId) headers[CLIENT_OP_ID_HEADER] = options.clientOpId;
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
 
-  const response = await fetch(buildUrl(import.meta.env.VITE_API_BASE_URL ?? '', path), {
+  const response = await fetch(apiUrl(path), {
     method: options.method ?? 'GET',
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -119,17 +356,25 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const err = (payload ?? {}) as { code?: string; message?: string };
-    const retryAfter = response.status === 429 ? parseRetryAfter(response.headers.get('Retry-After')) : null;
-    throw new ApiError(
-      response.status,
-      err.code ?? 'HTTP_ERROR',
-      err.message ?? response.statusText,
-      retryAfter,
-      pickDetails(payload),
-    );
+    if (mode === 'bearer' && sent !== null && !retried) {
+      const code = errorCode(payload);
+      if (response.status === 401 && REQUEST_REAUTH_CODES.has(code)) {
+        clearToken(sent);
+        await ensureSession();
+        return request<T>(path, options, true);
+      }
+      if (response.status === 403 && code === 'AUTH_PARTICIPANT_REQUIRED') {
+        await refreshSession();
+        return request<T>(path, options, true);
+      }
+    }
+    throw toApiError(response, payload);
   }
   return payload as T;
+}
+
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return request<T>(path, options);
 }
 
 // ---- Онбординг (SEAM-1) — контракт build/miniapp-api-contract.yaml ----
