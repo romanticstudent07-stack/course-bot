@@ -249,7 +249,7 @@ Dev-вход в Mini App — Tailscale serve (tailnet only, только Авт�
 Не здесь: docs/STATE.md (читать при каждом старте) и раздел 2 файла у Автора.
 
 ## 8. Уроки (не повторять)
-Вынесены 12.11 в docs/process/SHTAB-LESSONS.md, дословно. Читать при старте окна вместе с правилами; последняя строка файла — «КОНЕЦ SHTAB-LESSONS.md».
+Вынесены 12.11 в docs/process/SHTAB-LESSONS.md, дословно. Читать при старте окна вместе с правилами; с 02.12 файл в двух частях: SHTAB-LESSONS.md (метка конца «КОНЕЦ ЧАСТИ 1 из 2») и SHTAB-LESSONS-2.md (метка конца «КОНЕЦ ЧАСТИ 2 из 2»), читать обе; новые уроки — в часть 2, перед её меткой конца.
 ## 9. Первый ответ нового окна ШТАБа
 1. Прочитай ОБЕ части правил (SHTAB.md и SHTAB-2.md), затем docs/STATE.md,
    docs/process/PLAN.md и docs/process/CANON-CHECK.md. docs/process/README.md не читать.
