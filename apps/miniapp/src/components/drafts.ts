@@ -1,5 +1,5 @@
 // apps/miniapp/src/components/drafts.ts — черновик шагов после pid (1e-2, 1e-2b-2, returning-2, miniapp-fix-1,
-// miniapp-i3-1a) и черновик вопроса поддержки (miniapp-sup-1).
+// miniapp-i3-1a), черновик вопроса поддержки (miniapp-sup-1) и черновик рефлексии (miniapp-draft-1).
 //
 // Нативный IndexedDB без библиотек, за интерфейсом DraftStore (в тестах — хранилище в памяти).
 // На устройство пишут два файла Mini App: этот и pauseQueueStore.ts (очередь пауз, своя БД).
@@ -29,6 +29,12 @@
 //   v, tgUserId, savedAt. Та же БД и то же хранилище объектов, что у шага онбординга; версия БД
 //   и состав хранилищ не меняются. Своя очередь с таймаутом 3 с, без seal: finishDraft и seal
 //   онбординга ключ support не трогают. Ошибки хранилища глотаются и в лог не пишутся.
+// miniapp-draft-1: третий черновик — текст рефлексии дня (R-29 §1), ключ reflection. В записи ровно
+//   v, tgUserId, savedAt, text, opId (X-Client-Op-Id последней попытки или null) и day (day_started_at
+//   из GET /day/current как есть); токенов и initData нет. TTL нет: запись удаляется после успешной
+//   отправки, когда день закрыт или сменился, и при смене tg_user_id. Та же БД и то же хранилище
+//   объектов; DB_VERSION остаётся 1, миграции нет. Своя очередь с таймаутом 3 с, без seal;
+//   ошибки хранилища глотаются и в лог не пишутся.
 import type { SupportTopicCode } from '../api/client.ts';
 
 export const LATER_STEPS = ['offer', 'form', 'checkup', 'rules', 'finished'] as const;
@@ -93,8 +99,8 @@ export function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<
 
 /**
  * Очередь операций: каждая держит очередь до своего завершения или timeoutMs от своего
- * старта — что раньше. Вызывающий получает результат run как есть. Общая для черновика
- * онбординга и черновика поддержки (у каждого хранилища своя очередь).
+ * старта — что раньше. Вызывающий получает результат run как есть. Общая для черновиков
+ * онбординга, поддержки и рефлексии (у каждого хранилища своя очередь).
  */
 function createOpQueue(timeoutMs: number) {
   let tail: Promise<void> = Promise.resolve();
@@ -522,4 +528,209 @@ export async function clearSupportDraft(store: SupportDraftStore): Promise<void>
   } catch {
     // Хранилище недоступно — в лог ничего.
   }
+}
+
+// ---- Черновик рефлексии (miniapp-draft-1, R-29 §1): текст, X-Client-Op-Id и день ----
+
+export const REFLECTION_DRAFT_VERSION = 1;
+/** Предел текста в черновике, кодовых точек (защита хранилища; поле экрана — до 2000). */
+export const REFLECTION_DRAFT_MAX_CHARS = 4000;
+const REFLECTION_OP_ID_MAX = 128;
+const REFLECTION_DAY_MAX = 64;
+const REFLECTION_DRAFT_KEY = 'reflection';
+
+export interface ReflectionDraft {
+  text: string;
+  opId: string | null;
+  day: string;
+}
+
+export interface StoredReflectionDraft extends ReflectionDraft {
+  v: typeof REFLECTION_DRAFT_VERSION;
+  tgUserId: number;
+  savedAt: number;
+}
+
+export interface ReflectionDraftStore {
+  /** Сырая запись (может быть битой) или undefined. */
+  get(): Promise<unknown>;
+  put(value: StoredReflectionDraft): Promise<void>;
+  clear(): Promise<void>;
+}
+
+function isBoundedString(value: unknown, max: number): value is string {
+  return typeof value === 'string' && value.length >= 1 && value.length <= max;
+}
+
+/**
+ * Проверка записи черновика рефлексии. null — не объект; v не 1; tgUserId неизвестен или не равен;
+ * savedAt не конечное число или дальше DRAFT_FUTURE_SKEW_MS в будущем; текст не строка, пустой
+ * после trim или длиннее REFLECTION_DRAFT_MAX_CHARS; opId не null и не строка 1–128 знаков;
+ * day не строка 1–64 знака. Лишние поля отбрасываются. TTL нет (R-29 §1).
+ */
+export function parseStoredReflectionDraft(raw: unknown, tgUserId: number | null, now: number): ReflectionDraft | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (r.v !== REFLECTION_DRAFT_VERSION) return null;
+  if (tgUserId === null || r.tgUserId !== tgUserId) return null;
+  const savedAt = r.savedAt;
+  if (typeof savedAt !== 'number' || !Number.isFinite(savedAt)) return null;
+  if (savedAt > now + DRAFT_FUTURE_SKEW_MS) return null;
+  const text = r.text;
+  if (typeof text !== 'string' || text.trim() === '') return null;
+  if (codePointCount(text) > REFLECTION_DRAFT_MAX_CHARS) return null;
+  const rawOpId = r.opId;
+  let opId: string | null;
+  if (rawOpId === null) opId = null;
+  else if (isBoundedString(rawOpId, REFLECTION_OP_ID_MAX)) opId = rawOpId;
+  else return null;
+  const day = r.day;
+  if (!isBoundedString(day, REFLECTION_DAY_MAX)) return null;
+  return { text, opId, day };
+}
+
+export interface MemoryReflectionDraftStore extends ReflectionDraftStore {
+  /** Что лежит в хранилище сейчас (для тестов). */
+  peek(): unknown;
+}
+
+export function createMemoryReflectionDraftStore(): MemoryReflectionDraftStore {
+  let value: unknown = undefined;
+  return {
+    get: async () => value,
+    put: async (next) => {
+      value = { ...next };
+    },
+    clear: async () => {
+      value = undefined;
+    },
+    peek: () => value,
+  };
+}
+
+function createIndexedDbReflectionDraftStore(factory: IDBFactory): ReflectionDraftStore {
+  return {
+    get: () => withStore<unknown>(factory, 'readonly', (s) => s.get(REFLECTION_DRAFT_KEY)),
+    put: (value) => withStore(factory, 'readwrite', (s) => s.put(value, REFLECTION_DRAFT_KEY)).then(() => undefined),
+    clear: () => withStore(factory, 'readwrite', (s) => s.delete(REFLECTION_DRAFT_KEY)).then(() => undefined),
+  };
+}
+
+function createSerialReflectionDraftStore(
+  inner: ReflectionDraftStore,
+  timeoutMs = DRAFT_IO_TIMEOUT_MS,
+): ReflectionDraftStore {
+  const enqueue = createOpQueue(timeoutMs);
+  return {
+    get: () => enqueue(() => inner.get()),
+    put: (value) => enqueue(() => inner.put(value)),
+    clear: () => enqueue(() => inner.clear()),
+  };
+}
+
+/**
+ * Черновик рефлексии: IndexedDB по ключу reflection, если он есть; иначе — в памяти
+ * (до закрытия приложения). Сверху — своя очередь с таймаутом DRAFT_IO_TIMEOUT_MS, без seal.
+ */
+export function createReflectionDraftStore(): ReflectionDraftStore {
+  const inner =
+    typeof indexedDB === 'undefined'
+      ? createMemoryReflectionDraftStore()
+      : createIndexedDbReflectionDraftStore(indexedDB);
+  return createSerialReflectionDraftStore(inner);
+}
+
+async function readReflectionDraft(
+  store: ReflectionDraftStore,
+  tgUserId: number | null,
+  now: number,
+): Promise<ReflectionDraft | null> {
+  const raw = await store.get();
+  if (raw === undefined || raw === null) return null;
+  const found = parseStoredReflectionDraft(raw, tgUserId, now);
+  if (found === null) {
+    await store.clear();
+    return null;
+  }
+  return found;
+}
+
+/**
+ * Открыть черновик рефлексии: битая или чужая запись, неизвестный пользователь → очистка и null.
+ * Ошибка хранилища или таймаут timeoutMs → null. Никогда не бросает.
+ */
+export async function openReflectionDraft(
+  store: ReflectionDraftStore,
+  tgUserId: number | null,
+  now: number,
+  timeoutMs = DRAFT_IO_TIMEOUT_MS,
+): Promise<ReflectionDraft | null> {
+  try {
+    const reading = Promise.resolve().then(() => readReflectionDraft(store, tgUserId, now));
+    return await withTimeout<ReflectionDraft | null>(reading, timeoutMs, null);
+  } catch {
+    // Хранилище недоступно — экран работает без черновика, в лог ничего.
+    return null;
+  }
+}
+
+/**
+ * Сохранить черновик рефлексии. Пользователь неизвестен, текст из пробелов или день пустой →
+ * очистка; иначе запись ровно из v, tgUserId, savedAt, text (не длиннее
+ * REFLECTION_DRAFT_MAX_CHARS), opId, day. Ошибки глотает, в лог не пишет.
+ */
+export async function saveReflectionDraft(
+  store: ReflectionDraftStore,
+  tgUserId: number | null,
+  draft: ReflectionDraft,
+  now: number,
+): Promise<void> {
+  try {
+    const text = typeof draft.text === 'string' ? draft.text : '';
+    const day = typeof draft.day === 'string' ? draft.day : '';
+    if (tgUserId === null || text.trim() === '' || day === '') {
+      await store.clear();
+      return;
+    }
+    const opId = typeof draft.opId === 'string' ? draft.opId : null;
+    await store.put({
+      v: REFLECTION_DRAFT_VERSION,
+      tgUserId,
+      savedAt: now,
+      text: truncateCodePoints(text, REFLECTION_DRAFT_MAX_CHARS),
+      opId,
+      day,
+    });
+  } catch {
+    // Ошибка записи не мешает экрану, в лог ничего.
+  }
+}
+
+/** Стереть черновик рефлексии. Ошибки глотает. */
+export async function clearReflectionDraft(store: ReflectionDraftStore): Promise<void> {
+  try {
+    await store.clear();
+  } catch {
+    // Хранилище недоступно — в лог ничего.
+  }
+}
+
+export type ReflectionDraftAction = 'restore' | 'keep' | 'clear';
+
+/**
+ * Что делать с черновиком после GET /day/current, по порядку:
+ * нет черновика → keep; view submitted, queued или closed → clear; dayStartedAt — непустая
+ * строка и не равна draft.day → clear; view open и день совпал → restore; иначе → keep.
+ */
+export function reflectionDraftAction(
+  draft: ReflectionDraft | null,
+  view: string,
+  dayStartedAt: unknown,
+): ReflectionDraftAction {
+  if (draft === null) return 'keep';
+  if (view === 'submitted' || view === 'queued' || view === 'closed') return 'clear';
+  const known = typeof dayStartedAt === 'string' && dayStartedAt !== '';
+  if (known && dayStartedAt !== draft.day) return 'clear';
+  if (view === 'open' && known) return 'restore';
+  return 'keep';
 }

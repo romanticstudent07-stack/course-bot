@@ -13,19 +13,26 @@
 // miniapp-fix-2: 503 SERVICE_UNAVAILABLE — 2 повтора GET (2 с, 4 с) тем же timerRef (dayRetryDelayMs).
 // miniapp-refl-1: поле рефлексии (03 §3.12) — в view open при reflection_required из GET под блоками
 // textarea «Рефлексия»; «Отправить отчёт» активна от 2 символов после trim; текст уходит полем
-// reflection. Текст только в памяти экрана (не на устройстве, не в консоль); фоновый GET его не
-// сбрасывает, после 200 поле очищается; 422 REFLECTION_REQUIRED — своё сообщение и перечитать день.
+// reflection. Текст рефлексии — в памяти и в черновике drafts.ts (miniapp-draft-1), не в консоль;
+// фоновый GET его не сбрасывает, после 200 поле очищается; 422 REFLECTION_REQUIRED — своё сообщение
+// и перечитать день.
+// miniapp-draft-1 (R-29 §1): черновик рефлексии {text, opId, day} открывается один раз при монтировании;
+// каждый успешный GET решает reflectionDraftAction: restore — текст в поле (если поле пустое) и тот же
+// X-Client-Op-Id для того же тела; clear — удалить. Удаление: после 200, при 409 DAY_ALREADY_SUBMITTED,
+// при закрытом или сменившемся дне. 409 IDEMPOTENCY_CONFLICT → opId черновика null, текст остаётся (Ш-32).
 // miniapp-i3-2a: под «Обновить» — ссылка на /me (me.card), только когда поле рефлексии пустое и отчёт не отправляется (Ш-2).
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 
 import {
+  ApiError,
   getDayCurrent,
   newClientOpId,
   postDayReport,
   postDayTestEnter,
   postTextsBulk,
   putDayMark,
+  readTgUserId,
   type DayBlock,
   type DayCurrent,
   type DayMarkValue,
@@ -58,6 +65,14 @@ import {
   wallClock,
   type DayView,
 } from '@/components/dayScreen.ts';
+import {
+  clearReflectionDraft,
+  createReflectionDraftStore,
+  openReflectionDraft,
+  reflectionDraftAction,
+  saveReflectionDraft,
+  type ReflectionDraft,
+} from '@/components/drafts.ts';
 import { ME_TEXT, canOpenCard } from '@/components/me.ts';
 import { errorMessage, pickText, textsToMap, type TextMap } from '@/components/OnboardingFlow.tsx';
 
@@ -130,8 +145,11 @@ export function DayPage() {
   const [sent, setSent] = useState(false);
   // «Обновить» нажата и GET (с повторами) ещё идёт: кнопка гаснет и пишет «Обновляем…».
   const [refreshing, setRefreshing] = useState(false);
-  // Текст рефлексии — только в памяти экрана: не на устройстве, не в консоль; GET его не трогает.
+  // Текст рефлексии — в памяти и в черновике drafts.ts (miniapp-draft-1), не в консоль; GET его не трогает.
   const [reflection, setReflection] = useState('');
+  // miniapp-draft-1: черновик привязан к tg_user_id (как в App.tsx) и лежит по ключу reflection.
+  const [tgUserId] = useState(() => readTgUserId());
+  const [draftStore] = useState(() => createReflectionDraftStore());
 
   const mountedRef = useRef(true);
   const requestIdRef = useRef(0);
@@ -152,6 +170,12 @@ export function DayPage() {
   const opRef = useRef<OpRef | null>(null);
   // view и day_started_at на момент успешной отправки: sent держится, пока GET их не сменит.
   const sentFromRef = useRef<{ view: DayView; started: string | null } | null>(null);
+  // miniapp-draft-1: черновик в памяти; экран уже писал или стирал черновик; текст уже возвращён
+  // за это монтирование; Promise открытия черновика (applyDraft ждёт его).
+  const draftRef = useRef<ReflectionDraft | null>(null);
+  const draftTouchedRef = useRef(false);
+  const restoredRef = useRef(false);
+  const draftLoadedRef = useRef<Promise<void>>(Promise.resolve());
 
   const clearTimer = () => {
     if (timerRef.current !== null) {
@@ -176,6 +200,52 @@ export function DayPage() {
       });
   }, []);
 
+  // Стереть черновик: в памяти сразу, на устройстве — не дожидаясь (ошибки глотает drafts.ts).
+  const forgetDraft = useCallback(() => {
+    draftRef.current = null;
+    draftTouchedRef.current = true;
+    void clearReflectionDraft(draftStore);
+  }, [draftStore]);
+
+  // Запомнить черновик; текст из пробелов — стереть.
+  const rememberDraft = useCallback(
+    (d: ReflectionDraft) => {
+      if (d.text.trim() === '') {
+        forgetDraft();
+        return;
+      }
+      draftRef.current = d;
+      draftTouchedRef.current = true;
+      void saveReflectionDraft(draftStore, tgUserId, d, Date.now());
+    },
+    [draftStore, tgUserId, forgetDraft],
+  );
+
+  // После успешного GET: вернуть текст в поле, стереть черновик или оставить (reflectionDraftAction).
+  const applyDraft = useCallback(
+    (resp: DayCurrent, next: DayView, id: number) => {
+      if (!mountedRef.current || id !== requestIdRef.current) return;
+      const d = draftRef.current;
+      const action = reflectionDraftAction(d, next, resp.day_started_at);
+      if (action === 'clear') {
+        forgetDraft();
+        return;
+      }
+      if (action !== 'restore' || d === null) return;
+      if (!reflectionRequired(resp) || restoredRef.current) return;
+      restoredRef.current = true;
+      setReflection((prev) => (prev === '' ? d.text : prev));
+      if (d.opId !== null && opRef.current === null) {
+        // Тот же ключ, что у sendReport, пока отметки не менялись: reuseOpId отдаст тот же opId.
+        opRef.current = {
+          opId: d.opId,
+          key: JSON.stringify(reportBody(resp.blocks ?? [], marksFromDay(resp), d.text)),
+        };
+      }
+    },
+    [forgetDraft],
+  );
+
   // Один GET. mode — см. LoadMode; isRetry — повтор после 503 SERVICE_UNAVAILABLE (счётчик не сбрасывать).
   const load = useCallback(
     (mode: LoadMode, isRetry = false) => {
@@ -194,6 +264,7 @@ export function DayPage() {
           lastViewRef.current = next;
           setDay(resp);
           setView(next);
+          void draftLoadedRef.current.then(() => applyDraft(resp, next, id));
           setMarks(marksFromDay(resp));
           const from = sentFromRef.current;
           if (from && (from.view !== next || from.started !== (resp.day_started_at ?? null))) {
@@ -221,17 +292,21 @@ export function DayPage() {
           setStatus('error');
         });
     },
-    [loadTexts],
+    [loadTexts, applyDraft],
   );
 
   useEffect(() => {
     mountedRef.current = true;
+    // miniapp-draft-1: черновик открывается до первого GET; запись экрана до ответа хранилища важнее.
+    draftLoadedRef.current = openReflectionDraft(draftStore, tgUserId, Date.now()).then((d) => {
+      if (!draftTouchedRef.current) draftRef.current = d;
+    });
     load('full');
     return () => {
       mountedRef.current = false;
       clearTimer();
     };
-  }, [load]);
+  }, [load, draftStore, tgUserId]);
 
   // «Повторить» на экране ошибки и в view 'unknown' — с «Загрузка…», как раньше.
   const retryLoad = () => {
@@ -302,6 +377,13 @@ export function DayPage() {
       });
   };
 
+  // Поле рефлексии: текст в состояние и в черновик (opId null — смена текста даёт новое тело).
+  const changeReflection = (v: string) => {
+    setReflection(v);
+    const started = day?.day_started_at;
+    if (typeof started === 'string') rememberDraft({ text: v, opId: null, day: started });
+  };
+
   const sendReport = () => {
     if (sendingRef.current || pendingRef.current.size > 0) return;
     if (!canSendReport(view, day, { sending: false, sent }, marks, reflection)) return;
@@ -313,11 +395,17 @@ export function DayPage() {
     const body = reportBody(blockList, marks, reflectionRequired(day) ? reflection : undefined);
     const op = reuseOpId(opRef.current, body, newClientOpId);
     opRef.current = op;
+    // miniapp-draft-1: черновик с opId этой попытки; запись не ждём.
+    const started = day?.day_started_at;
+    if (reflectionRequired(day) && typeof started === 'string') {
+      rememberDraft({ text: reflection, opId: op.opId, day: started });
+    }
     const sentFrom = { view, started: day?.day_started_at ?? null };
     postDayReport(body, op.opId)
       .then(() => {
         // Только после 200: кнопка остаётся погашенной, вердикт не показываем.
         opRef.current = null;
+        forgetDraft();
         if (!mountedRef.current) return;
         sentFromRef.current = sentFrom;
         setSent(true);
@@ -325,9 +413,17 @@ export function DayPage() {
         load('silent');
       })
       .catch((err: unknown) => {
+        const action = submitErrorAction(err);
+        // miniapp-draft-1: до проверки mountedRef — черновик живёт дольше экрана.
+        if (action === 'new_op_refetch') {
+          // Повтор позже часа: следующий GET решит — submitted → clear (Ш-32), иначе текст ждёт.
+          const cur = draftRef.current;
+          if (cur !== null) rememberDraft({ ...cur, opId: null });
+        } else if (err instanceof ApiError && err.status === 409 && err.code === 'DAY_ALREADY_SUBMITTED') {
+          forgetDraft();
+        }
         if (!mountedRef.current) return;
         setNotice(actionMessage(err, 'report'));
-        const action = submitErrorAction(err);
         if (action === 'new_op_refetch') {
           opRef.current = null;
           load('silent');
@@ -410,7 +506,7 @@ export function DayPage() {
           rows={4}
           maxLength={REFLECTION_MAX}
           disabled={!marksAllowed}
-          onChange={(e) => setReflection(e.target.value)}
+          onChange={(e) => changeReflection(e.target.value)}
         />
       </label>
     ) : null;
