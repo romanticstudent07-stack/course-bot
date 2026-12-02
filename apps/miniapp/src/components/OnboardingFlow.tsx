@@ -11,6 +11,8 @@
 // 1e-2: шаги с полями (age-gate, consent) — <form> с onSubmit (preventDefault) и основной
 // кнопкой type="submit"; Enter при невыполненных условиях ничего не отправляет.
 // X-Client-Op-Id — один uuid v4 на весь онбординг (ref); повтор после ошибки — с тем же id (D-17).
+// jwt-mini-1 (R-2026-11-29 §1, §3 п.15): после 201 first-launch — refreshSession() (токен с pid),
+// ошибка продления не мешает шагу done; токен в компонент не попадает.
 //
 // Тексты — один POST /texts/bulk при монтировании; ключ в missing → нейтральная заглушка.
 // Ошибка загрузки текстов: 429 → «Слишком много запросов…», 401 / 503 — как errorMessage,
@@ -23,6 +25,7 @@ import {
   newClientOpId,
   postFirstLaunch,
   postTextsBulk,
+  refreshSession,
   type ConsentId,
   type FirstLaunchRequest,
   type TextsBulkResponse,
@@ -295,7 +298,9 @@ export function OnboardingFlow({ onComplete, onSubmitError }: OnboardingFlowProp
     setSubmitting(true);
     setNotice(undefined);
     postFirstLaunch(buildFirstLaunchBody(state), clientOpIdRef.current)
-      .then((created) => {
+      .then(async (created) => {
+        // Токен «до участника» → токен с pid (R-2026-11-29 §1); ошибка продления шаг done не ломает.
+        await refreshSession().catch(() => undefined);
         setShortNo(created.short_no);
         setStep('done');
       })
