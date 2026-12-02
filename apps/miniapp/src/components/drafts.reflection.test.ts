@@ -1,7 +1,7 @@
 // apps/miniapp/src/components/drafts.reflection.test.ts — vitest, environment node.
 // Черновик рефлексии (miniapp-draft-1, R-29 §1): текст, opId и день; привязка к tg_user_id; без TTL;
 // битые записи; ошибки и таймаут хранилища; reflectionDraftAction; ключ opId при восстановлении
-// совпадает с телом отчёта, пока отметки не менялись.
+// совпадает с телом отчёта, пока отметки не менялись; createReflectionDraftStore в node (indexedDB нет).
 import { describe, expect, it } from 'vitest';
 
 import type { DayBlock, DayCurrent } from '../api/client.ts';
@@ -12,6 +12,7 @@ import {
   REFLECTION_DRAFT_MAX_CHARS,
   clearReflectionDraft,
   createMemoryReflectionDraftStore,
+  createReflectionDraftStore,
   openReflectionDraft,
   parseStoredReflectionDraft,
   reflectionDraftAction,
@@ -205,6 +206,7 @@ describe('reflectionDraftAction', () => {
 
   it('день не открыт или неизвестен → keep', () => {
     expect(reflectionDraftAction(DRAFT, 'not_active', DAY)).toBe('keep');
+    expect(reflectionDraftAction(DRAFT, 'entering', DAY)).toBe('keep');
     expect(reflectionDraftAction(DRAFT, 'open', null)).toBe('keep');
     expect(reflectionDraftAction(DRAFT, 'open', '')).toBe('keep');
     expect(reflectionDraftAction(DRAFT, 'unknown', undefined)).toBe('keep');
@@ -234,5 +236,14 @@ describe('ключ opId при восстановлении', () => {
     };
     const body = reportBody(resp.blocks ?? [], { b1: 'not_done', b2: 'not_done' }, DRAFT.text);
     expect(reuseOpId(restored, body, () => 'new').opId).toBe('new');
+  });
+});
+
+describe('createReflectionDraftStore в node', () => {
+  it('indexedDB нет: put → get отдаёт ту же запись', async () => {
+    const store = createReflectionDraftStore();
+    const record = { v: 1 as const, tgUserId: USER, savedAt: NOW, text: DRAFT.text, opId: DRAFT.opId, day: DAY };
+    await store.put(record);
+    expect(await store.get()).toEqual({ v: 1, tgUserId: USER, savedAt: NOW, text: DRAFT.text, opId: DRAFT.opId, day: DAY });
   });
 });
