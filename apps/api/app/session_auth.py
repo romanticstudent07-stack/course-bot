@@ -307,14 +307,16 @@ def require_auth(
     if authorization is not None:
         claims = verify_bearer(authorization, settings, clock())
         if claims.typ == TYP_PRE_PARTICIPANT:
-            assert claims.tg_user_id is not None
+            if claims.tg_user_id is None:
+                raise auth_error("AUTH_TOKEN_INVALID", "claims")
             return AuthContext(
                 kind="pre_participant",
                 tg_user_id=claims.tg_user_id,
                 pid=None,
                 auth_time=claims.auth_time,
             )
-        assert claims.pid is not None
+        if claims.pid is None:
+            raise auth_error("AUTH_TOKEN_INVALID", "claims")
         tg_user_id = lookup_tg_user_id_or_error(session, claims.pid)
         return AuthContext(
             kind="participant", tg_user_id=tg_user_id, pid=claims.pid, auth_time=claims.auth_time

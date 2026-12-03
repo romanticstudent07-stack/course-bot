@@ -139,7 +139,7 @@ def read_consents(session: Session, tg_user_id: int) -> list[ConsentOut]:
     "/consents",
     response_model=list[ConsentOut],
     responses={
-        401: {"description": "initData невалидна / истекла (TG_INIT_MISSING / TG_INIT_INVALID)"},
+        401: {"description": "AUTH_TOKEN_* (session_jwt) / TG_INIT_* (initData)"},
         503: {"description": "SERVICE_UNAVAILABLE — БД недоступна"},
     },
 )

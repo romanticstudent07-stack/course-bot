@@ -301,7 +301,7 @@ def submit_checkup(
     "/checkup/config",
     response_model=CheckupConfigOut,
     responses={
-        401: {"description": "initData невалидна / истекла (TG_INIT_MISSING / TG_INIT_INVALID)"},
+        401: {"description": "AUTH_TOKEN_* (session_jwt) / TG_INIT_* (initData)"},
     },
 )
 def get_checkup_config_route(

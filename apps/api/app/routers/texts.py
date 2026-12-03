@@ -8,7 +8,7 @@
   - ключ — шаблон СХЕМЫ (app.texts.KEY_PATTERN), не контракта;
   - 404 TEXT_NOT_FOUND; 422 — ключ не по шаблону / пустой или > 100 ключей;
     503 SERVICE_UNAVAILABLE — БД недоступна.
-401 — из общего роутера /miniapp/v1 (main.py, require_init_data).
+401 — из общего роутера /miniapp/v1 (main.py, require_auth).
 notes наружу не отдаются. В лог — только тип ошибки БД.
 """
 from __future__ import annotations
@@ -83,7 +83,7 @@ def _read(session: Session, keys: list[str]) -> dict[str, ParticipantText]:
     "/{key}",
     response_model=TextOut,
     responses={
-        401: {"description": "initData невалидна / истекла (TG_INIT_MISSING / TG_INIT_INVALID)"},
+        401: {"description": "AUTH_TOKEN_* (session_jwt) / TG_INIT_* (initData)"},
         404: {"description": "TEXT_NOT_FOUND"},
         422: {"description": "Ключ не по шаблону схемы (D-14)"},
         503: {"description": "SERVICE_UNAVAILABLE — БД недоступна"},
@@ -103,7 +103,7 @@ def get_text(
     "/bulk",
     response_model=TextsBulkResponse,
     responses={
-        401: {"description": "initData невалидна / истекла (TG_INIT_MISSING / TG_INIT_INVALID)"},
+        401: {"description": "AUTH_TOKEN_* (session_jwt) / TG_INIT_* (initData)"},
         422: {"description": "Пустой список, больше 100 ключей или ключ не по шаблону"},
         503: {"description": "SERVICE_UNAVAILABLE — БД недоступна"},
     },
