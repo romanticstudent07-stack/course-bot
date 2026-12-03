@@ -823,7 +823,7 @@ def submit_day_report(
     response_model=DayCurrentOut,
     response_model_exclude_unset=True,
     responses={
-        401: {"description": "initData невалидна / истекла (TG_INIT_MISSING / TG_INIT_INVALID)"},
+        401: {"description": "AUTH_TOKEN_* (session_jwt) / TG_INIT_* (initData)"},
         404: {"description": "PARTICIPANT_NOT_FOUND — нет активного участника"},
         503: {"description": "SERVICE_UNAVAILABLE — ошибка БД; DAY_CONTENT_MISSING"},
     },

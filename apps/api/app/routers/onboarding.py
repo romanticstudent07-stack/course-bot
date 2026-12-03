@@ -318,7 +318,7 @@ def read_onboarding_status(session: Session, tg_user_id: int) -> OnboardingStatu
     response_model=OnboardingStatus,
     response_model_exclude_none=True,
     responses={
-        401: {"description": "initData невалидна / истекла (TG_INIT_MISSING / TG_INIT_INVALID)"},
+        401: {"description": "AUTH_TOKEN_* (session_jwt) / TG_INIT_* (initData)"},
         429: {"description": "rate-limit (B-1)"},
         503: {"description": "SERVICE_UNAVAILABLE (БД) / SERVICE_MISCONFIGURED (нет текста)"},
     },
@@ -358,7 +358,7 @@ def onboarding_status(
     status_code=status.HTTP_201_CREATED,
     response_model=PidCreated,
     responses={
-        401: {"description": "initData невалидна / истекла (TG_INIT_MISSING / TG_INIT_INVALID)"},
+        401: {"description": "AUTH_TOKEN_* (session_jwt) / TG_INIT_* (initData)"},
         403: {
             "description": "Возрастной гейт: < 18 (AGE_GATE_UNDERAGE); доступ не выдан "
             "(ACCESS_NOT_GRANTED, вне контракта, Р-2, D-38)"

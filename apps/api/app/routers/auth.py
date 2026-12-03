@@ -134,11 +134,13 @@ def post_auth_refresh(
     claims = verify_bearer(authorization, settings, now_f)
 
     if claims.typ == TYP_PRE_PARTICIPANT:
-        assert claims.tg_user_id is not None
+        if claims.tg_user_id is None:
+            raise auth_error("AUTH_TOKEN_INVALID", "claims")
         tg_user_id = claims.tg_user_id
         rl_key = refresh_window_key(pid=None, tg_user_id=tg_user_id, now=now_f)
     else:
-        assert claims.pid is not None
+        if claims.pid is None:
+            raise auth_error("AUTH_TOKEN_INVALID", "claims")
         tg_user_id = lookup_tg_user_id_or_error(session, claims.pid)
         rl_key = refresh_window_key(pid=claims.pid, tg_user_id=tg_user_id, now=now_f)
     enforce_window(counter, rl_key, settings.auth_refresh_rate_limit_per_minute, now_f)
