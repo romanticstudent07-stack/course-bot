@@ -4,6 +4,7 @@
 //   - убран macOS-мок (добавим, если понадобится на реальных клиентах).
 import {
   backButton,
+  closingBehavior,
   init as initSDK,
   initData,
   miniApp,
@@ -17,6 +18,13 @@ export function init(options: { debug: boolean }): void {
   initSDK();
 
   backButton.mount.ifAvailable();
+  // R-2026-11-26 §5: подтверждение закрытия — всегда (окно и текст — Telegram).
+  if (closingBehavior.mount.isAvailable()) {
+    closingBehavior.mount();
+    if (closingBehavior.enableConfirmation.isAvailable()) {
+      closingBehavior.enableConfirmation();
+    }
+  }
   // initData.restore() — только для ОТРИСОВКИ (имя пользователя).
   // Для решений сервер валидирует сырую строку initData (AGENTS.md, запрет №7).
   initData.restore();
