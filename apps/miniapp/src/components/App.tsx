@@ -20,12 +20,13 @@
 //   later       — LaterSteps после pid (1e-2, miniapp-i3-1a): offer → form → checkup → rules;
 //                 анкета (form) — на сервере; черновик — drafts.ts, только шаг, привязан к tg_user_id;
 //                 экран restart анкеты → retry (снова checking);
-//   app         — роутер: экран дня /day; путь «/» и любой другой → /day (З2, вариант А).
+//   app         — роутер: /home при запуске, /day после онбординга (t5n-1b); TabBar внизу;
+//                 «Помощь» — из «Меню»; later — HelpButtonBar как было (до t5n-1c).
 // miniapp-i3-2: маршруты фазы app — список в navigation/routes.tsx; логика фаз не менялась
 // miniapp-sup-1 (Р-19): кнопка «Помощь» внизу — только в фазах later и app (после 18+ и согласий);
 //   в checking, start-error, no-access, number и onboarding её нет. later: SupportScreen поверх
 //   скрытого, но смонтированного LaterSteps (ответы экрана в памяти не теряются, Р-16, Р-18);
-//   app: маршрут /help в этом файле (routes.tsx не трогаем) и HelpBar под Routes.
+//   app: маршрут /help в этом файле (routes.tsx не трогаем); в app «Помощь» открывается из «Меню» (t5n-1b).
 //   Черновик вопроса — drafts.ts (createSupportDraftStore), отдельно от черновика шага.
 // miniapp-pause-c3a: гейт пауз (pauseStartupGate) — один раз при монтировании, параллельно с checking;
 //   routeByDraft и переход в later ждут его; в фазе app при открытом гейте работает очередь пауз (pauseRuntime.ts).
@@ -60,6 +61,7 @@ import {
   startPhase,
 } from '@/components/startup.ts';
 import { SupportScreen } from '@/components/SupportScreen.tsx';
+import { TabBar, TAB_BAR_SPACE } from '@/components/TabBar.tsx';
 import { routes } from '@/navigation/routes.tsx';
 
 type Phase = 'checking' | 'start-error' | 'no-access' | 'number' | 'onboarding' | 'later' | 'app';
@@ -78,21 +80,13 @@ function HelpButtonBar({ onHelp }: { onHelp: () => void }) {
   );
 }
 
-/** Фаза app: панель «Помощь» под маршрутами; на /help не показывается. */
-function HelpBar() {
-  const location = useLocation();
-  const navigate = useNavigate();
-  if (location.pathname === '/help') return null;
-  return <HelpButtonBar onHelp={() => navigate('/help')}/>;
-}
-
 interface HelpRouteProps {
   tgUserId: number | null;
   store: SupportDraftStore;
   onRestart: () => void;
 }
 
-/** Фаза app, маршрут /help: «Назад» — на прошлый экран; открыли сразу /help — на /day. */
+/** Фаза app, маршрут /help: «Назад» — на прошлый экран; открыли сразу /help — на /menu. */
 function HelpRoute({ tgUserId, store, onRestart }: HelpRouteProps) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -102,7 +96,7 @@ function HelpRoute({ tgUserId, store, onRestart }: HelpRouteProps) {
       store={store}
       onRestart={onRestart}
       onBack={() => {
-        if (location.key === 'default') navigate('/day', { replace: true });
+        if (location.key === 'default') navigate('/menu', { replace: true });
         else navigate(-1);
       }}
     />
@@ -118,6 +112,7 @@ export function App() {
   const [routing, setRouting] = useState(false);
   const [initialStep, setInitialStep] = useState<LaterStep>('offer');
   const [helpOpen, setHelpOpen] = useState(false);
+  const [startPath, setStartPath] = useState<'/home' | '/day'>('/home');
   const routingRef = useRef(false);
   const [tgUserId] = useState(() => readTgUserId());
   const [draftStore] = useState(() => createDraftStore());
@@ -190,6 +185,7 @@ export function App() {
     setRouting(false);
     setStartError(null);
     setHelpOpen(false);
+    setStartPath('/home');
     setPhase('checking');
     setAttempt((n) => n + 1);
   };
@@ -297,6 +293,7 @@ export function App() {
             initialStep={initialStep}
             onFinish={() => {
               setHelpOpen(false);
+              setStartPath('/day');
               setPhase('app');
             }}
             onRestart={retry}
@@ -319,12 +316,14 @@ export function App() {
   return (
     <PauseRuntimeContext.Provider value={runtime}>
       <HashRouter>
-        <Routes>
-          {routes.map((route) => <Route key={route.path} {...route}/>)}
-          <Route path="/help" element={<HelpRoute tgUserId={tgUserId} store={supportStore} onRestart={retry}/>}/>
-          <Route path="*" element={<Navigate to="/day"/>}/>
-        </Routes>
-        <HelpBar/>
+        <div style={{ paddingBottom: TAB_BAR_SPACE }}>
+          <Routes>
+            {routes.map((route) => <Route key={route.path} {...route}/>)}
+            <Route path="/help" element={<HelpRoute tgUserId={tgUserId} store={supportStore} onRestart={retry}/>}/>
+            <Route path="*" element={<Navigate to={startPath} replace/>}/>
+          </Routes>
+        </div>
+        <TabBar/>
       </HashRouter>
     </PauseRuntimeContext.Provider>
   );
