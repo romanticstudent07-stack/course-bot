@@ -189,6 +189,7 @@ def test_request_key_msk_date_and_topic_message(caplog):
     assert restart.request_key(PID, NOW.replace(hour=20, minute=59)) == f"restart_req:{PID}:2026-11-17"
     sql = conn.sqls()
     assert sql.index(LOCK) < sql.index(restart.REQUEST_KEY)
+    assert sql.index(LOCK) < sql.index(restart.STATE)
     sends = _sends(calls)
     assert len(sends) == 2
     topic, user = sends
@@ -224,6 +225,41 @@ def test_request_send_fail_rollback_try_later():
     code = asyncio.run(restart.submit_request(conn, bot, cfg(), USER, WORD, NOW))
     assert code == restart.TRY_LATER and restart.user_text_for(code) == texts.RESTART_TRY_LATER
     assert conn.log[-1] == "rollback" and conn.keys == {}
+
+
+# --- STATE и eligible под замком (lock-1b) ---
+
+def test_request_state_read_under_lock():
+    conn = FakeConn()
+    bot = AsyncMock()
+    code = asyncio.run(restart.submit_request(conn, bot, cfg(), USER, WORD, NOW))
+    assert code == restart.SENT
+    assert conn.log == [
+        (restart.FIND_BY_TG, (USER,)), "begin", (LOCK, (str(PID),)), (restart.STATE, (PID,)),
+        (restart.REQUEST_KEY, (KEY_TODAY,)), "commit",
+    ]
+    assert conn.sqls().count(restart.STATE) == 1
+
+
+@pytest.mark.parametrize("state", [("active", [], STAGE), ("muted", ["block_lives"], STAGE), None])
+def test_request_not_eligible_under_lock(state):
+    conn = FakeConn(state=state)
+    bot = AsyncMock()
+    code = asyncio.run(restart.submit_request(conn, bot, cfg(), USER, WORD, NOW))
+    assert code == restart.NOTHING
+    assert conn.log == [
+        (restart.FIND_BY_TG, (USER,)), "begin", (LOCK, (str(PID),)), (restart.STATE, (PID,)), "commit",
+    ]
+    bot.send_message.assert_not_called()
+    assert conn.keys == {}
+
+
+def test_request_not_found_no_lock():
+    conn = FakeConn(found=False)
+    bot = AsyncMock()
+    code = asyncio.run(restart.submit_request(conn, bot, cfg(), USER, WORD, NOW))
+    assert code == restart.NOTHING
+    assert conn.log == [(restart.FIND_BY_TG, (USER,))]
 
 
 # --- слово через clean_word (bot-restart-2) ---
