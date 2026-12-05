@@ -20,8 +20,9 @@
 // каждый успешный GET решает reflectionDraftAction: restore — текст в поле (если поле пустое) и тот же
 // X-Client-Op-Id для того же тела; clear — удалить. Удаление: после 200, при 409 DAY_ALREADY_SUBMITTED,
 // при закрытом или сменившемся дне. 409 IDEMPOTENCY_CONFLICT → opId черновика null, текст остаётся (Ш-32).
+// t5n-1c: номер участника (решение Автора 04.12) — из памяти App, ShortNoContext; нет — строки нет.
 // miniapp-i3-2a: под «Обновить» — ссылка на /me (me.card), только когда поле рефлексии пустое и отчёт не отправляется (Ш-2).
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 
 import {
@@ -74,6 +75,7 @@ import {
   type ReflectionDraft,
 } from '@/components/drafts.ts';
 import { ME_TEXT, canOpenCard } from '@/components/me.ts';
+import { ShortNoContext, shortNoLine } from '@/components/shortNo.ts';
 import { errorMessage, pickText, textsToMap, type TextMap } from '@/components/OnboardingFlow.tsx';
 
 const pageStyle: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 16, padding: 16 };
@@ -130,6 +132,7 @@ function BlockView({ block, t, helpOpen, onToggleHelp, mark, marksEnabled, onMar
 }
 
 export function DayPage() {
+  const shortNo = shortNoLine(useContext(ShortNoContext));
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [day, setDay] = useState<DayCurrent | null>(null);
   const [view, setView] = useState<DayView>('unknown');
@@ -577,6 +580,7 @@ export function DayPage() {
 
   return (
     <div className="page" style={pageStyle}>
+      {shortNo !== null ? <p>{shortNo}</p> : null}
       {body}
       {notice ? <p role="alert" style={noticeStyle}>{notice}</p> : null}
       <button type="button" disabled={refreshing} onClick={refresh}>
