@@ -248,6 +248,15 @@ overrides:
       on_401_from_reauth: "POST /miniapp/v1/auth (initData не старше 60 мин) и один повтор; иначе экран «Откройте приложение заново»"
       keeps: "never_silent_fail; RISK-L-18"
 
+  # ---------- AD-06 — ключ замка life-ops = замок участника ----------
+  - id: AD-06
+    source: "normative/I2-wave-b.md, врезка AD-06; course-bot docs/research/lock-1.md (#351), docs/tasks/lock-1a.md (#353)"
+    path: I2.life_ops.transaction_pattern.sql
+    old_value: "PERFORM pg_advisory_xact_lock(hashtext('life:' || pid));"
+    canonical: "PERFORM pg_advisory_xact_lock(hashtext('participant:' || pid));"
+    rationale: "Канон противоречил сам себе: life_ops брал ключ 'life:' || pid, а advisory_locks.short_lived.key_recipe — hashtext('participant:' || pid), и его use_cases включают life_op. Один замок участника на все записи pid: life-op бота и записи api исключают друг друга, порядок событий pid для проектора сохраняется. Ключ hashtext, как в course-bot apps/api/app/participant_lock.py."
+    status: closed
+
 # ============================================================
 # КОНЕЦ РЕЕСТРА
 # ============================================================
