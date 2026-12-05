@@ -19,6 +19,8 @@ contains: [meta, outbox_contract, backup_contract, participant_state_contract, s
 
 > **Переопределено OVERRIDES AD-03, AD-04 (course-bot pause-api-a2, 23.11.2026).** Ключ заявки пользовательской паузы: вид `pause_request`, рецепт `pause_request:{pid}:{client_op_id}` вместо `user_pause:{pid}:{client_op_id}`; TTL `3650 days` (в `ttl_by_kind` записи не было — действовал `default: 1h`); в ключе — хэш параметров (days, start_date) для сверки повтора. Тело YAML ниже не переписано. См. [OVERRIDES.yaml](OVERRIDES.yaml).
 
+> **Переопределено OVERRIDES AD-06 (course-bot lock-1a, 05.12.2026).** Замок life-ops: ключ `hashtext('participant:' || pid)` вместо `hashtext('life:' || pid)` в `life_ops.transaction_pattern.sql` — по `advisory_locks.short_lived.key_recipe`, где `use_cases` включает `life_op`. Один замок участника на все записи pid. Тело YAML ниже не переписано. См. [OVERRIDES.yaml](OVERRIDES.yaml).
+
 ## Место в стеке старшинства
 
 Второй уровень нормативного стека. Опирается на И1 (`depends_on: [I1-WAVE-A]`) —

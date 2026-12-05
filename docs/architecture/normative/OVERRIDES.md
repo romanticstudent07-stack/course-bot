@@ -52,6 +52,7 @@ contains: [навигация по OVERRIDES.yaml, правило чтения, 
 | OPEN_C | `I3.red_zone.auto_escalation_60s` | разъяснение | разрешена (эскалация в sleeping, не banned) | closed |
 | AD-01 | `I4.mini_app_client.R339_indexeddb_cache.conflict_ux.on_server_409` | Автор 21.11.2026, врезка AD-01 в И4 | очистка и аудит только при доказанной коллизии op-id; бизнес-409 не удаляет черновики | closed |
 | AD-02 | `I4.mini_app_client.R339_indexeddb_cache.write_queue` | Автор 21.11.2026, врезка AD-02 в И4 | минимальные метаданные очереди пауз; удаление при завершении и полный wipe при смене пользователя; остальные требования R380 сохранены | closed |
+| AD-06 | `I2.life_ops.transaction_pattern.sql` | course-bot lock-1a (#353), врезка AD-06 в И2 | `hashtext('participant:' || pid)` вместо `'life:'`; один замок участника | closed |
 
 ## Как связано с другими файлами
 
