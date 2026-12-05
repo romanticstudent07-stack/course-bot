@@ -9,12 +9,15 @@ import {
   NO_ACCESS_BUTTON,
   NO_ACCESS_TEXT,
   afterNumber,
+  disabledTabsFor,
+  entryView,
   isAccessNotGranted,
   isNoAccess,
   isReconsent,
   returningShortNo,
   startErrorMessage,
   startPhase,
+  tabForView,
 } from './startup.ts';
 
 describe('startPhase', () => {
@@ -153,5 +156,43 @@ describe('startErrorMessage', () => {
     expect(startErrorMessage(new TypeError('Failed to fetch'))).toBe(
       'Не удалось связаться с сервером. Проверьте интернет и нажмите «Повторить».',
     );
+  });
+});
+
+describe('entryView', () => {
+  it('checking → onboarding и later — «Главная»', () => {
+    expect(entryView('checking', 'onboarding')).toBe('home');
+    expect(entryView('checking', 'later')).toBe('home');
+  });
+
+  it('прочие переходы — шаг', () => {
+    expect(entryView('onboarding', 'later')).toBe('step');
+    expect(entryView('checking', 'start-error')).toBe('step');
+    expect(entryView('checking', 'no-access')).toBe('step');
+    expect(entryView('checking', 'app')).toBe('step');
+    expect(entryView('later', 'app')).toBe('step');
+    expect(entryView('start-error', 'checking')).toBe('step');
+  });
+});
+
+describe('disabledTabsFor', () => {
+  it('app — все активны; later — только «Задания» неактивна', () => {
+    expect(disabledTabsFor('app')).toEqual([]);
+    expect(disabledTabsFor('later')).toEqual(['tasks']);
+  });
+
+  it('checking, start-error, no-access, onboarding — «Задания» и «Меню» неактивны', () => {
+    for (const phase of ['checking', 'start-error', 'no-access', 'onboarding'] as const) {
+      expect(disabledTabsFor(phase)).toEqual(['tasks', 'menu']);
+    }
+  });
+});
+
+describe('tabForView', () => {
+  it('home, menu, help, step', () => {
+    expect(tabForView('home')).toBe('home');
+    expect(tabForView('menu')).toBe('menu');
+    expect(tabForView('help')).toBe('menu');
+    expect(tabForView('step')).toBeNull();
   });
 });

@@ -12,6 +12,7 @@
 import { ApiError } from '../api/client.ts';
 import type { Draft } from './drafts.ts';
 import { errorMessage } from './OnboardingFlow.tsx';
+import type { Tab } from './TabBar.tsx';
 
 export type StartPhase = 'number' | 'onboarding' | 'no-access';
 export type AfterNumber = 'later' | 'checkup' | 'app';
@@ -31,7 +32,10 @@ export function isNoAccess(resp: unknown): boolean {
   return (resp as { status?: unknown }).status === 'no_access';
 }
 
-/** Что показать после ответа status: номер, экран «доступ не открыт» или онбординг. */
+/**
+ * Что показать после ответа status: номер, экран «доступ не открыт» или онбординг.
+ * 'number' — returning: экрана номера нет (решение Автора 04.12), App сразу зовёт routeByDraft.
+ */
 export function startPhase(resp: unknown): StartPhase {
   if (returningShortNo(resp) !== null) return 'number';
   if (isNoAccess(resp)) return 'no-access';
@@ -70,4 +74,29 @@ export function afterNumber(draft: Draft | null, formSubmitted: boolean, checkup
 /** Текст экрана «Повторить» при ошибке status — те же формулировки, что в онбординге. */
 export function startErrorMessage(err: unknown): string {
   return errorMessage(err);
+}
+
+/** Фазы App (t5n-1c). */
+export type Phase = 'checking' | 'start-error' | 'no-access' | 'onboarding' | 'later' | 'app';
+/** Вид вне фазы app: «Главная», шаг фазы, «Меню», «Помощь». */
+export type NavView = 'home' | 'step' | 'menu' | 'help';
+
+/** Вход в фазу из checking в onboarding или later — «Главная»; остальные переходы — шаг. */
+export function entryView(prev: Phase, next: Phase): NavView {
+  if (prev === 'checking' && (next === 'onboarding' || next === 'later')) return 'home';
+  return 'step';
+}
+
+/** Неактивные кнопки панели: app — нет; later — «Задания»; прочие фазы — «Задания» и «Меню». */
+export function disabledTabsFor(phase: Phase): Tab[] {
+  if (phase === 'app') return [];
+  if (phase === 'later') return ['tasks'];
+  return ['tasks', 'menu'];
+}
+
+/** Подсвеченная вкладка панели по виду; у шага вкладки нет. */
+export function tabForView(view: NavView): Tab | null {
+  if (view === 'home') return 'home';
+  if (view === 'menu' || view === 'help') return 'menu';
+  return null;
 }
