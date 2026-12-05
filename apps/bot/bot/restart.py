@@ -194,7 +194,10 @@ class _Refused(Exception):
 
 
 async def submit_request(conn, bot, config, tg_user_id: int, word_text: str | None, now: datetime) -> str:
-    """Текст при вердикте доступа NOTHING → код заявки. Запись — одна транзакция."""
+    """Текст при вердикте доступа NOTHING → код заявки.
+
+    FIND вне транзакции; STATE и eligible — под замком (lock-1b, Н1); запись — одна транзакция.
+    """
     word = clean_word(word_text)
     if word is None:
         return NOTHING
@@ -203,14 +206,14 @@ async def submit_request(conn, bot, config, tg_user_id: int, word_text: str | No
     if found is None:
         return NOTHING
     pid, short_no = found
-    cur = await conn.execute(STATE, (pid,))
-    state = await cur.fetchone()
-    if state is None or not eligible(*state):
-        return NOTHING
-    stage_no = state[2]
     try:
         async with conn.transaction():
             await conn.execute(LOCK, (str(pid),))
+            cur = await conn.execute(STATE, (pid,))
+            state = await cur.fetchone()
+            if state is None or not eligible(*state):
+                return NOTHING
+            stage_no = state[2]
             cur = await conn.execute(REQUEST_KEY, (request_key(pid, now),))
             if cur.rowcount == 0:
                 return ALREADY_TODAY
