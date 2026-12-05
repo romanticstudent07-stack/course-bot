@@ -64,6 +64,21 @@ describe('TabBarView', () => {
     );
     expect(count(html, 'disabled=""')).toBe(1);
   });
+
+  it('active null: ни одного aria-current, три подписи есть', () => {
+    const html = renderToStaticMarkup(createElement(TabBarView, { active: null, onSelect: noop }));
+    expect(count(html, 'aria-current="page"')).toBe(0);
+    expect(html).toContain(TAB_LABELS.home);
+    expect(html).toContain(TAB_LABELS.tasks);
+    expect(html).toContain(TAB_LABELS.menu);
+  });
+
+  it("disabledTabs ['tasks', 'menu'] → ровно два disabled=\"\"", () => {
+    const html = renderToStaticMarkup(
+      createElement(TabBarView, { active: 'home', onSelect: noop, disabledTabs: ['tasks', 'menu'] }),
+    );
+    expect(count(html, 'disabled=""')).toBe(2);
+  });
 });
 
 describe('исходник App.tsx', () => {
@@ -74,5 +89,16 @@ describe('исходник App.tsx', () => {
     expect(app).toContain('<TabBar');
     expect(app).toContain("navigate('/menu', { replace: true })");
     expect(app).toContain('startPath');
+  });
+
+  it('t5n-1c: нет HelpButtonBar и экрана номера, есть панель во всех фазах', () => {
+    expect(app).not.toContain('HelpButtonBar');
+    expect(app).not.toContain('Ваш номер участника');
+    expect(app).not.toContain("phase === 'number'");
+    expect(app).toContain('<TabBarView');
+    expect(count(app, 'setPhase(')).toBe(1);
+    expect(app).toContain('goPhase(');
+    expect(app).toContain('disabledTabsFor(');
+    expect(app).toContain('ShortNoContext.Provider');
   });
 });

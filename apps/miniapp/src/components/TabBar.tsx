@@ -1,5 +1,6 @@
 // apps/miniapp/src/components/TabBar.tsx — нижняя панель «Главная / Задания / Меню» (t5n-1b; R-2026-11-26 §3).
 // Только навигация: без запросов к API, initData и хранилищ; иконки — inline SVG.
+// Фаза app — TabBar() с роутером; вне фазы app — TabBarView из App.tsx (t5n-1c).
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
@@ -77,7 +78,7 @@ function TabIcon({ tab }: { tab: Tab }) {
 }
 
 interface TabBarViewProps {
-  active: Tab;
+  active: Tab | null;
   onSelect: (tab: Tab) => void;
   disabledTabs?: readonly Tab[];
 }
