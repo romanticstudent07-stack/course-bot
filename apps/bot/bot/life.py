@@ -11,6 +11,7 @@ participant_state, outbox, access_grants бот здесь не пишет. RETU
     idempotency_keys — INSERT (key, kind, result_ref); ttl — DEFAULT 1 ч в БД (0007)
     participant_events — INSERT (pid, kind, payload, actor, actor_role)
 Только параметры %s.
+Замок participant:pid — ключ api (app/participant_lock.py), hashtext; канон I2:508 (lock-1a).
 
 check повторяет условия проектора и отказывает ДО записи: проектор такое событие молча пропустил бы.
 Принятое ограничение: бот видит participant_state до применения проектором прошлого события —
@@ -29,7 +30,7 @@ from bot import texts
 
 # --- SQL ---
 FIND = "SELECT pid, tg_user_id FROM tg_user_registry WHERE short_no = %s AND tombstoned_at IS NULL"
-LOCK = "SELECT pg_advisory_xact_lock(hashtextextended('participant:' || %s, 0))"
+LOCK = "SELECT pg_advisory_xact_lock(hashtext('participant:' || %s))"
 STATE = "SELECT lifecycle_phase, status_flags, lives FROM participant_state WHERE pid = %s"
 KEY = "INSERT INTO idempotency_keys (key, kind, result_ref) VALUES (%s, 'life_op', %s) ON CONFLICT (key) DO NOTHING"
 EVENT = "INSERT INTO participant_events (pid, kind, payload, actor, actor_role) VALUES (%s, 'life_op', %s, 'bot', 'owner')"
