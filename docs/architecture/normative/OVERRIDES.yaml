@@ -257,6 +257,15 @@ overrides:
     rationale: "Канон противоречил сам себе: life_ops брал ключ 'life:' || pid, а advisory_locks.short_lived.key_recipe — hashtext('participant:' || pid), и его use_cases включают life_op. Один замок участника на все записи pid: life-op бота и записи api исключают друг друга, порядок событий pid для проектора сохраняется. Ключ hashtext, как в course-bot apps/api/app/participant_lock.py."
     status: closed
 
+  # ---------- AD-07 — CSP img-src: аватар участника на заставке ----------
+  - id: AD-07
+    source: "normative/errata-unified.md, врезка AD-07; course-bot docs/decisions/R-2026-11-26.md §6, docs/tasks/t5n-1e.md"
+    path: I4.mini_app_client.csp_header.img_src
+    old_value: "'self' https://{s3-domain-ru} data: blob:"
+    canonical: "'self' https://{s3-domain-ru} data: blob: https://t.me https://*.telesco.pe"
+    rationale: "Решение Автора R-2026-11-26 §6: аватар участника на заставке Mini App. photo_url из initData вида https://t.me/i/userpic/… отвечает 302 на https://cdn*.telesco.pe (проверено 05.12.2026); CSP img-src проверяет и цель редиректа, поэтому нужны оба хоста. Только показ: не хранится и не логируется. unsafe-eval не добавляется, прочие директивы E2 без изменений."
+    status: closed
+
 # ============================================================
 # КОНЕЦ РЕЕСТРА
 # ============================================================
