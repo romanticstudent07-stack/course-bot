@@ -3,7 +3,7 @@
 // с путём /miniapp/, занятым мониторингом на IRONCLAD (SERVER-IRONCLAD.md).
 //
 // Фазы (block_all_ui_until_checked; returning-2):
-//   checking    — первая фаза: «Загрузка…» и один GET /miniapp/v1/onboarding/status;
+//   checking    — первая фаза: заставка (t5n-1e, max(5 с, GET status) при первой попытке; аватар и first_name из initData — только показ) и один GET /miniapp/v1/onboarding/status;
 //                 больше ничего не показывается и не монтируется; returning → сразу routeByDraft
 //                 (экрана номера нет, решение Автора 04.12): незаконченный черновик моложе 24 ч → later;
 //                 иначе GET /onboarding/form: нет → later с оферты; отправлена → GET /checkup/status:
@@ -33,6 +33,7 @@
 // «Пускать ли» решает сервер: клиент не смотрит ни initDataUnsafe, ни черновик, ни время.
 // short_no, status и reasons на устройстве не хранятся — только в памяти до закрытия.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { initData } from '@telegram-apps/sdk-react';
 import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 
 import { getCheckupStatus, getForm, getOnboardingStatus, readTgUserId } from '@/api/client.ts';
@@ -66,12 +67,23 @@ import {
   type NavView,
   type Phase,
 } from '@/components/startup.ts';
+import { Splash, SPLASH_MIN_MS, holdAtLeast } from '@/components/Splash.tsx';
 import { SupportScreen } from '@/components/SupportScreen.tsx';
 import { TabBar, TabBarView, TAB_BAR_SPACE } from '@/components/TabBar.tsx';
 import { routes } from '@/navigation/routes.tsx';
 import { HomeView } from '@/pages/HomePage/HomePage.tsx';
 
 const pageStyle: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 16, padding: 16 };
+
+/** Имя и аватар для заставки: только показ, не хранятся, не логируются, на сервер не уходят. */
+function readSplashUser(): { firstName: string; photoUrl: string | null } {
+  try {
+    const u = initData.user();
+    return { firstName: u?.first_name ?? '', photoUrl: u?.photo_url ?? null };
+  } catch {
+    return { firstName: '', photoUrl: null };
+  }
+}
 
 interface HelpRouteProps {
   tgUserId: number | null;
@@ -187,7 +199,10 @@ export function App() {
   // Один запрос status на попытку (при монтировании и после «Повторить»).
   useEffect(() => {
     let cancelled = false;
-    getOnboardingStatus()
+    const status = getOnboardingStatus();
+    // Первая попытка: заставка не короче SPLASH_MIN_MS; после «Повторить» — до ответа, без паузы.
+    const held = attempt === 0 ? holdAtLeast(status, SPLASH_MIN_MS) : status;
+    held
       .then((resp: unknown) => {
         if (cancelled) return;
         const no = returningShortNo(resp);
@@ -268,9 +283,7 @@ export function App() {
 
   if (phase === 'checking') {
     return shell(
-      <div className="page" style={pageStyle}>
-        <p>Загрузка…</p>
-      </div>,
+      <Splash {...readSplashUser()}/>,
     );
   }
 
