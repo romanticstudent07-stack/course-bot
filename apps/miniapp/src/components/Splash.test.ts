@@ -44,7 +44,7 @@ describe('SplashView', () => {
       createElement(SplashView, { greeting: 'Добрый день', name: 'Анна', photoUrl: 'https://t.me/i/userpic/x.jpg' }),
     );
     expect(count(html, '<img')).toBe(1);
-    expect(html).toContain('referrerpolicy="no-referrer"');
+    expect(html.toLowerCase()).toContain('referrerpolicy="no-referrer"');
     expect(html).toContain('Добрый день');
     expect(html).toContain('Анна');
   });
