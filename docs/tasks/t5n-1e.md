@@ -1,4 +1,5 @@
 # t5n-1e — заставка при открытии Mini App
+> Пометка docs-pack-0712: карточка выполнена (#358); §1, §7, §9, §11 устарели (коммент ШТАБа #358). Правда — код #358: ветка от main (t5n-1c уже в main), CSP img-src https://t.me https://*.telesco.pe (OVERRIDES AD-07, #357), referrerPolicy в тесте — без учёта регистра.
 
 ## 1. Паспорт
 - id: t5n-1e · заголовок PR: «feat(miniapp): t5n-1e — заставка при открытии» · ветка: miniapp/t5n-1e (от головы miniapp/t5n-1c)
