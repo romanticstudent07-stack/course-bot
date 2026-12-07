@@ -50,8 +50,13 @@ describe('HomeView', () => {
 });
 
 describe('исходники: нет данных участника', () => {
-  it('HomePage.tsx и MenuPage.tsx не содержат api/client', () => {
+  it('HomePage.tsx не содержит api/client', () => {
     expect(source('../pages/HomePage/HomePage.tsx')).not.toContain('api/client');
-    expect(source('../pages/MenuPage/MenuPage.tsx')).not.toContain('api/client');
+  });
+
+  it('MenuPage.tsx: только GET /pause (getPause), без POST', () => {
+    const text = source('../pages/MenuPage/MenuPage.tsx');
+    expect(text).toContain('getPause');
+    expect(text).not.toContain('postPause');
   });
 });
