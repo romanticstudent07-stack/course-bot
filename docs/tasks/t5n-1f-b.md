@@ -3,7 +3,7 @@
 ## 1. Паспорт
 - id: t5n-1f-b · область: Mini App · исполнитель: КОДЕР
 - Заголовок PR: feat(miniapp): t5n-1f-b — /paused: скрытый исход → /menu, заглушки отказов
-- Ветка: feat/t5n-1f-b
+- Ветка: miniapp/t5n-1f-b
 - Режим: Р0+ (0 кредитов)
 - Зависит от: t5n-1f-a — начинать после её мержа (нужен components/pauseMenu.ts).
 
@@ -97,9 +97,9 @@ pauseStatus, pauseOut, snap:
 Цель: bash tools/check.sh miniapp. Только в CI: vite build, docker miniapp.
 
 ## 10. Живые проверки (после выката образа miniapp; очередь — SHTAB-DEBTS §1)
-1. А2, Mini App → «Меню» → пункт «Пауза» виден (normal).
+1. А2, Mini App → «Меню» → пункт «Пауза» виден (normal: фаза не sleeping, без block_lives; состояние А2 сервер сверяет до проверки).
 2. Нажать «Пауза» → экран /paused открывается, на /menu не перебрасывает.
-3. Скрытые исходы вживую не проверить: флаги никто не ставит. Их закрывают тесты §9.
+3. block_lives и state — реальные исходы (projector.py:235, :331–340; pause_rules.py), но тестовые аккаунты ради проверки в них не вводим; ban_mod, pause_shadow, freeze_unpaid никто не ставит. Скрытые исходы закрывают тесты §9.
 Mini App после пересборки — закрыть и открыть заново (кэш Telegram).
 
 ## 11. Запреты
