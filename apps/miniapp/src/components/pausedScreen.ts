@@ -5,6 +5,8 @@
 // Вход — снимок координатора pause.ts (PauseView из onView). Кнопки решает статус паузы:
 // это экран управления паузой, а не кнопки дня. ETA без пояса (решение ШТАБа З2, К-5).
 // pauseErrorToApi (c3b-2): ошибка снимка → ApiError или TypeError для retryAtFrom и dayErrorMessage.
+// t5n-1f-b: скрытый исход (isPauseHidden из pauseMenu.ts, список кодов только там) → kind hidden;
+// PausedPage уводит на /menu. Скрытие — не защита, отказ даёт сервер (V53).
 // Тексты — заглушки интерфейса [ШТАБ-тех], не тексты курса.
 import { ApiError, type PauseStatus } from '../api/client.ts';
 import {
@@ -14,6 +16,7 @@ import {
   type PauseView,
   type PauseViewError,
 } from './pause.ts';
+import { isPauseHidden } from './pauseMenu.ts';
 
 export const PAUSED_TEXT = {
   etaPrefix: 'До конца паузы',
@@ -22,9 +25,17 @@ export const PAUSED_TEXT = {
   progressBar: 'Ход паузы',
 } as const;
 
-/** Известные коды refusal из GET /pause (client.ts: "already_open"); прочие — общий текст. */
+/**
+ * Тексты кодов refusal из GET /pause — заглушки интерфейса [ШТАБ-тех].
+ * Показать-и-объяснить: already_open, gap_24h, stage_taken, no_budget.
+ * not_approved и неизвестный код — общий текст REFUSAL_FALLBACK_TEXT.
+ * Скрытый исход → hidden (t5n-1f-b): коды скрытия — в pauseMenu.ts, здесь не повторяются.
+ */
 export const REFUSAL_TEXTS: Readonly<Record<string, string>> = {
   already_open: 'Пауза уже запрошена или идёт.',
+  gap_24h: 'Паузу можно взять позже.',
+  stage_taken: 'Пауза на этом Этапе уже была.',
+  no_budget: 'Дней паузы в цикле не хватает.',
 };
 export const REFUSAL_FALLBACK_TEXT = 'Паузу сейчас взять нельзя.';
 
@@ -34,6 +45,7 @@ export type PausedKind =
   | 'loading'
   | 'error'
   | 'closed'
+  | 'hidden'
   | 'request'
   | 'refused'
   | 'cancellable'
@@ -118,7 +130,8 @@ function isCancellable(status: string): boolean {
 
 /**
  * Снимок координатора → вид экрана.
- * closed → текст коллизии, без кнопок; данных нет → loading или error;
+ * closed → текст коллизии, без кнопок (важнее скрытого исхода); данных нет → loading или error;
+ * скрытый исход → hidden (t5n-1f-b): pause null и isPauseHidden → без кнопок, полос и текста;
  * pause null и can_request → request; pause null и !can_request → refused с текстом отказа;
  * status из PAUSE_STATUS_CANCELLABLE → cancel; status = PAUSE_STATUS_ACTIVE → resume, полосы и ETA;
  * другой status → без кнопок.
@@ -140,6 +153,7 @@ export function pausedView(snapshot: PauseView, nowMs: number): PausedViewModel 
   const bars = pauseBars(data, nowMs);
   const p = data.pause;
   if (p === null) {
+    if (isPauseHidden(data)) return { kind: 'hidden', buttons: [], bars: [], eta: null, message: null };
     if (data.can_request) {
       return { kind: 'request', buttons: ['request'], bars, eta: null, message: snapshot.message };
     }

@@ -295,3 +295,60 @@ describe('исходники: таймеры', () => {
     expect(routesText).toContain("path: '/paused'");
   });
 });
+
+describe('pausedView: скрытый исход и тексты (t5n-1f-b)', () => {
+  it('pause null, refusal block_lives или state → hidden, без кнопок, полос и текста', () => {
+    for (const refusal of ['block_lives', 'state']) {
+      const v = pausedView(snap(pauseStatus({ can_request: false, refusal })), NOW);
+      expect(v.kind, refusal).toBe('hidden');
+      expect(v.buttons).toEqual([]);
+      expect(v.bars).toEqual([]);
+      expect(v.eta).toBeNull();
+      expect(v.message).toBeNull();
+    }
+  });
+
+  it('refusal state при открытой паузе active → active (скрываем только без открытой строки)', () => {
+    const data = pauseStatus({
+      can_request: false,
+      refusal: 'state',
+      pause: pauseOut('active', NOW - DAY, NOW + DAY),
+    });
+    expect(pausedView(snap(data), NOW).kind).toBe('active');
+  });
+
+  it('closed вместе с block_lives → closed (коллизия важнее)', () => {
+    const data = pauseStatus({ can_request: false, refusal: 'block_lives' });
+    const v = pausedView(snap(data, { closed: true }), NOW);
+    expect(v.kind).toBe('closed');
+    expect(v.message).toBe(PAUSE_CONFLICT_TEXT);
+  });
+
+  it('gap_24h, stage_taken, no_budget → refused со своим текстом', () => {
+    for (const code of ['gap_24h', 'stage_taken', 'no_budget']) {
+      const text = REFUSAL_TEXTS[code];
+      expect(text, code).toBeDefined();
+      expect(text).not.toBe(REFUSAL_FALLBACK_TEXT);
+      const v = pausedView(snap(pauseStatus({ can_request: false, refusal: code })), NOW);
+      expect(v.kind, code).toBe('refused');
+      expect(v.buttons).toEqual([]);
+      expect(v.message).toBe(text);
+    }
+  });
+
+  it('not_approved → refused с общим текстом', () => {
+    const v = pausedView(snap(pauseStatus({ can_request: false, refusal: 'not_approved' })), NOW);
+    expect(v.kind).toBe('refused');
+    expect(v.message).toBe(REFUSAL_FALLBACK_TEXT);
+  });
+
+  it('pausedScreen.ts: коды скрытия берёт из pauseMenu.ts и сам не перечисляет', () => {
+    const text = source('./pausedScreen.ts');
+    expect(text).toContain("from './pauseMenu.ts'");
+    expect(text).not.toContain("'block_lives'");
+  });
+
+  it('PausedPage.tsx: скрытый исход → Navigate на /menu с replace', () => {
+    expect(source('../pages/PausedPage/PausedPage.tsx')).toContain('Navigate to="/menu" replace');
+  });
+});
