@@ -10,8 +10,12 @@ import { isPauseHidden, PAUSE_MENU_ITEM_ID } from '../../components/pauseMenu.ts
 
 const pageStyle: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 16, padding: 16 };
 
+export interface MenuViewProps {
+  showPause?: boolean;
+}
+
 /** Вид «Меню»: заголовок и ссылки по порядку MENU_ITEMS; «Пауза» — только при showPause. */
-export function MenuView({ showPause = false }: { showPause?: boolean } = {}) {
+export function MenuView({ showPause = false }: MenuViewProps) {
   return (
     <>
       <h1>{MENU_TITLE}</h1>
