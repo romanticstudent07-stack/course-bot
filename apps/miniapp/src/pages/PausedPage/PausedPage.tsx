@@ -9,8 +9,9 @@
 // Три POST экран не вызывает: операции ставит координатор (request, cancel, resume).
 // Срок формы — runtime.setFormDays (переживает уход в /help); после принятой постановки — null.
 // «К экрану дня» → /day; что показать, решает DayGuard свежим GET. Тексты — заглушки [ШТАБ-тех].
+// скрытый исход (t5n-1f-b) → Navigate /menu replace; защита — сервер (V53).
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 
 import { getPause } from '@/api/client.ts';
 import { DayGuardErrorView } from '@/components/DayGuard.tsx';
@@ -184,6 +185,7 @@ export function PausedPage() {
 
   const model = pausedView(view, Date.now());
   if (model.kind === 'closed' || runtime.sendClosed()) return <TextPage text={PAUSE_CONFLICT_TEXT}/>;
+  if (model.kind === 'hidden') return <Navigate to="/menu" replace/>;
 
   if (model.kind === 'error' && access !== null) {
     const retryEnabled = !loading && (readyFor === access || canRetry(access, Date.now()));
