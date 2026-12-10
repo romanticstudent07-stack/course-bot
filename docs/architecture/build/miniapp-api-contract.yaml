@@ -392,7 +392,7 @@ paths:
         start_date — дата, которую участник подтверждает в POST /pause/request (R-2026-11-21).
         Уточнено реализацией course-bot (pause.py).
       responses:
-        "200": { description: "Состояние", content: { application/json: { schema: { type: object, required: [budget_days_left, budget_days_total, cycle_ends_at, pause, can_request, refusal, start_date], properties: { budget_days_left: { type: integer }, budget_days_total: { type: integer }, cycle_ends_at: { type: [string, "null"], format: date-time }, pause: { oneOf: [{ $ref: "#/components/schemas/PauseOut" }, { type: "null" }] }, can_request: { type: boolean }, refusal: { type: [string, "null"] }, start_date: { type: string, format: date, description: "местная дата ближайшей 00:00 по поясу участника (YYYY-MM-DD); есть всегда" } } } } } }
+        "200": { description: "Состояние", content: { application/json: { schema: { type: object, required: [budget_days_left, budget_days_total, cycle_ends_at, pause, can_request, can_reschedule, refusal, start_date], properties: { budget_days_left: { type: integer }, budget_days_total: { type: integer }, cycle_ends_at: { type: [string, "null"], format: date-time }, pause: { oneOf: [{ $ref: "#/components/schemas/PauseOut" }, { type: "null" }] }, can_request: { type: boolean }, can_reschedule: { type: boolean, description: "true — открытая пауза requested/approved, старт часами не выполнен, не переносилась, start_at позже «сейчас» (pause-move-1a1)" }, refusal: { type: [string, "null"] }, start_date: { type: string, format: date, description: "местная дата ближайшей 00:00 по поясу участника (YYYY-MM-DD); есть всегда" } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "PARTICIPANT_NOT_FOUND", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -464,6 +464,42 @@ paths:
         "404": { description: "PARTICIPANT_NOT_FOUND", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: "PAUSE_NOT_CANCELLABLE / IDEMPOTENCY_CONFLICT", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "422": { description: "VALIDATION_ERROR (нет тела, pause_id не целое или < 1, нет op-id или не UUID4)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /miniapp/v1/pause/reschedule:
+    post:
+      summary: "Перенос ещё не начавшейся паузы вперёд на 1 или 2 дня (цель pause_id, X-Client-Op-Id; pause-move-1a1)"
+      parameters:
+        - { in: header, name: X-Client-Op-Id, required: true, description: "UUID версии 4; иная версия → 422", schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pause_id, shift_days]
+              properties:
+                pause_id: { type: integer, minimum: 1, description: "id паузы из GET /pause (pause.id) — неизменная цель операции" }
+                shift_days: { type: integer, enum: [1, 2], description: "сдвиг вперёд в днях (02 П.7: максимум 2 дня)" }
+      description: |
+        02 П.7: перенос — правка уже взятой паузы, новой паузы не добавляет; лимит Этапа и бюджет 14 дней не меняются.
+        Пауза kind user в статусе requested или approved, старт часами ещё не выполнен, start_at позже «сейчас» →
+        событие pause_rescheduled {pause_id, shift_days, start_at, planned_end_at} (новые 00:00 по поясу участника, длина та же);
+        даты строки паузы меняет проектор. Одну паузу — один раз: маркер pause_reschedule:{pid}:{pause_id}.
+        Чужая, несуществующая, начавшаяся пауза или иной статус → 409 PAUSE_NOT_RESCHEDULABLE без аудита
+        (чужие паузы не раскрываются); уже переносилась → 409 PAUSE_ALREADY_RESCHEDULED.
+        Идемпотентность: ключ pause_op:{pid}:{client_op_id}, хэш цели (действие, pause_id, shift_days).
+        Тот же op и та же цель → 202 без нового события; тот же op с другой целью или другим
+        действием → 409 IDEMPOTENCY_CONFLICT, событие client_op_id_conflict в security_events
+        после отката запроса (OVERRIDES AD-01). Решения 07.12 — course-bot docs/tasks/pause-move-1a1.md.
+      responses:
+        "202": { description: "Принято или повтор", content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [accepted] } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: "PARTICIPANT_NOT_FOUND", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "PAUSE_NOT_RESCHEDULABLE / PAUSE_ALREADY_RESCHEDULED / IDEMPOTENCY_CONFLICT", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: "VALIDATION_ERROR (нет тела, pause_id не целое или < 1, shift_days не 1 и не 2, нет op-id или не UUID4)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
