@@ -58,7 +58,7 @@ participant_state, pause_budgets, флаги и фаза этим событие
   3. Повтор: _utc(row.start_at) == _utc(new_start) и _utc(row.planned_end_at) == _utc(new_end) → logger.info «projector: %s пропущен: already rescheduled, event id=%s», return False, без WARNING (как Д5).
   4. row.status не requested и не approved → _skip «pause: status not allowed».
   5. state = _SELECT_PAUSE_STATE; None → _skip «no state». tz = state.tz.
-  6. Сдвиг: местная дата new_start (ZoneInfo(tz or day_clock.DEFAULT_TZ)) должна равняться местной дате row.start_at + timedelta(days=shift_days); иначе _skip «bad payload».
+  6. Сдвиг: местная дата new_start (day_clock.zone(tz)) должна равняться местной дате row.start_at + timedelta(days=shift_days); иначе _skip «bad payload».
   7. Длина: pause_rules.pause_days(row.start_at, row.planned_end_at, tz) == pause_rules.pause_days(new_start, new_end, tz); ValueError или неравенство → _skip «bad payload».
   8. _RESCHEDULE_PAUSE; None → _skip «pause: status not allowed»; иначе return True.
 - В _apply_event — ветка EVENT_KIND_PAUSE_RESCHEDULED перед финальным «unknown kind». Применение — в SAVEPOINT события (_apply_in_savepoint без изменений).
@@ -94,10 +94,10 @@ test_projector_pause.py — стиль файла (_active, _pause, _event, _sta
 
 ## 10. Живые проверки (после выката 1a1 + 1a2 одним шагом; команды выката выдаёт ШТАБ по infra/SERVER-IRONCLAD.md)
 - До миграции: ручной pg_dump -Fc, файл before-0023.
-- А1: alembic current = 0023_pause_reschedule_grant.
-- А2: в psql «SELECT has_column_privilege('app_projector','participant_pauses','start_at','UPDATE'), has_column_privilege('app_projector','participant_pauses','planned_end_at','UPDATE');» → t | t.
-- А3: после перезапуска проектора в логе есть «lock acquired» и нет «skip … kind=pause_rescheduled (unknown kind)».
-- А4: если есть заявка requested или approved тестового участника Автора — перенос через 1a1 (+1). Затем SELECT start_at, planned_end_at из participant_pauses по id → сдвиг на 1 сутки, статус тот же. Заявки нет — А4 отложена до pause-move-1b.
+- Ж1: alembic current = 0023_pause_reschedule_grant.
+- Ж2: в psql «SELECT has_column_privilege('app_projector','participant_pauses','start_at','UPDATE'), has_column_privilege('app_projector','participant_pauses','planned_end_at','UPDATE');» → t | t.
+- Ж3: после перезапуска проектора в логе есть «lock acquired» и нет «skip … kind=pause_rescheduled (unknown kind)».
+- Ж4 (на А2/А3, А1 не трогать): если есть заявка requested или approved тестового участника Автора — перенос через 1a1 (+1). Затем SELECT start_at, planned_end_at из participant_pauses по id → сдвиг на 1 сутки, статус тот же. Заявки нет — Ж4 отложена до pause-move-1b.
 
 ## 11. Запреты
 - AGENT-BRIEF §3. Не править docs/architecture/**, .github/**, life_ops.py, pause_ops.py, pause_rules.py, routers/*.
