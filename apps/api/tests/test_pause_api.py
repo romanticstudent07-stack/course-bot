@@ -12,11 +12,13 @@ from app.day_keys import (
     KIND_PAUSE_CANCEL,
     KIND_PAUSE_OP,
     KIND_PAUSE_REQUEST,
+    KIND_PAUSE_RESCHEDULE,
     KIND_PAUSE_RESUME,
     TTL_BY_KIND,
     key_pause_cancel,
     key_pause_op,
     key_pause_request,
+    key_pause_reschedule,
     key_pause_resume,
 )
 from app.telegram_init_data import INIT_DATA_HEADER
@@ -89,6 +91,13 @@ def test_key_formats():
     assert key_pause_op(PID, op) == f"pause_op:{PID}:{op}"
     assert KIND_PAUSE_OP == "pause_op"
     assert TTL_BY_KIND[KIND_PAUSE_OP] == "3650 days"
+
+
+def test_reschedule_key_format():
+    # pause-move-1a1
+    assert key_pause_reschedule(PID, 7) == f"pause_reschedule:{PID}:7"
+    assert KIND_PAUSE_RESCHEDULE == "pause_reschedule"
+    assert TTL_BY_KIND[KIND_PAUSE_RESCHEDULE] == "3650 days"
 
 
 # ---------------------------- pause-api-a4 ----------------------------
