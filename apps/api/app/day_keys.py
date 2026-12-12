@@ -32,9 +32,12 @@
   pause_request:{pid}:{op_id} — заявка паузы по client_op_id создана, result_ref — id строки,
                                 params_hash — хеш параметров (kind pause_request, ttl 3650 days,
                                 pause-api-a2; пишет routers/pause);
-  pause_op:{pid}:{op_id}      — cancel или resume по client_op_id; result_ref = pause_id,
+  pause_op:{pid}:{op_id}      — cancel, resume или reschedule по client_op_id; result_ref = pause_id,
                                 params_hash — хеш цели (kind pause_op, ttl 3650 days,
-                                pause-api-a4; пишет routers/pause).
+                                pause-api-a4; пишет routers/pause);
+  pause_reschedule:{pid}:{pause_id} — пауза перенесена, pause_rescheduled записан; result_ref — новая
+                                start_at ISO UTC (kind pause_reschedule, ttl 3650 days,
+                                pause-move-1a1; пишет routers/pause).
 
 dsa (Ш4) — day_started_at в UTC, ISO 8601: ts.astimezone(timezone.utc).isoformat().
 Один и тот же момент в любом поясе даёт один и тот же ключ; naive datetime → ValueError
@@ -63,6 +66,7 @@ KIND_PAUSE_CANCEL = "pause_cancel"
 KIND_PAUSE_RESUME = "pause_resume"
 KIND_PAUSE_REQUEST = "pause_request"
 KIND_PAUSE_OP = "pause_op"
+KIND_PAUSE_RESCHEDULE = "pause_reschedule"
 
 TTL_DAY_ENTER = "3650 days"
 TTL_DAY_DONE = "3650 days"
@@ -79,6 +83,7 @@ TTL_PAUSE_CANCEL = "3650 days"
 TTL_PAUSE_RESUME = "3650 days"
 TTL_PAUSE_REQUEST = "3650 days"
 TTL_PAUSE_OP = "3650 days"
+TTL_PAUSE_RESCHEDULE = "3650 days"
 
 LADDER_STEPS = ("plus1h", "minus2h", "minus30m")
 
@@ -98,6 +103,7 @@ TTL_BY_KIND: dict[str, str] = {
     KIND_PAUSE_RESUME: TTL_PAUSE_RESUME,
     KIND_PAUSE_REQUEST: TTL_PAUSE_REQUEST,
     KIND_PAUSE_OP: TTL_PAUSE_OP,
+    KIND_PAUSE_RESCHEDULE: TTL_PAUSE_RESCHEDULE,
 }
 
 
@@ -175,5 +181,10 @@ def key_pause_request(pid: uuid.UUID | str, op_id: uuid.UUID | str) -> str:
 
 
 def key_pause_op(pid: uuid.UUID | str, op_id: uuid.UUID | str) -> str:
-    """cancel / resume паузы по client_op_id (params_hash — хеш цели; pause-api-a4)."""
+    """cancel / resume / reschedule паузы по client_op_id (params_hash — хеш цели; pause-api-a4)."""
     return f"{KIND_PAUSE_OP}:{pid}:{op_id}"
+
+
+def key_pause_reschedule(pid: uuid.UUID | str, pause_id: int | str) -> str:
+    """Пауза перенесена (pause_rescheduled; result_ref — новая start_at ISO UTC; pause-move-1a1)."""
+    return f"{KIND_PAUSE_RESCHEDULE}:{pid}:{pause_id}"

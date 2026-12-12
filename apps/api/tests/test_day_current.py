@@ -97,6 +97,7 @@ def test_kinds_and_ttl():
         "pause_resume": "3650 days",  # api-pause-2
         "pause_request": "3650 days",  # pause-api-a2
         "pause_op": "3650 days",  # pause-api-a4
+        "pause_reschedule": "3650 days",  # pause-move-1a1
     }
 
 

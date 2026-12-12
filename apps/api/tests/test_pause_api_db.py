@@ -188,6 +188,21 @@ def _resume(client, user_id: int, pause_id: int, op: str | None = None):
     return client.post(PREFIX + "/pause/resume", json={"pause_id": pause_id}, headers=headers)
 
 
+def _reschedule(
+    client, user_id: int, pause_id: int, shift_days: int = 1, op: str | None = None
+):
+    headers = {**_init(user_id), "X-Client-Op-Id": op or str(uuid.uuid4())}
+    body = {"pause_id": pause_id, "shift_days": shift_days}
+    return client.post(PREFIX + "/pause/reschedule", json=body, headers=headers)
+
+
+def _key_ref(engine, key: str):
+    with engine.connect() as conn:
+        return conn.execute(
+            text("SELECT result_ref FROM idempotency_keys WHERE key = :k"), {"k": key}
+        ).scalar_one_or_none()
+
+
 def _refused(r, reason: str) -> None:
     assert r.status_code == 409, r.text
     body = r.json()
@@ -289,6 +304,7 @@ def test_get_without_budget_row(client, db_engine):
         "cycle_ends_at": None,
         "pause": None,
         "can_request": True,
+        "can_reschedule": False,
         "refusal": None,
         "start_date": "2026-11-21",
     }
@@ -639,3 +655,176 @@ def test_target_audit_after_rollback(client, db_engine, monkeypatch):
     assert "audit" in calls
     idx = calls.index("audit")
     assert idx > 0 and calls[idx - 1] == "rollback"
+
+
+# ============================ pause-move-1a1: перенос паузы ============================
+
+
+SHIFT1_START = "2026-11-21T21:00:00+00:00"  # 22.11 00:00 МСК
+SHIFT1_END = "2026-11-24T21:00:00+00:00"  # 25.11 00:00 МСК
+
+
+def _not_reschedulable(r) -> None:
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "PAUSE_NOT_RESCHEDULABLE"
+
+
+def test_reschedule_requested_shift_1(client, db_engine):
+    pid = _participant(client, db_engine, 8850)
+    pause_id = _request(client, 8850, days=3).json()["pause"]["id"]
+    op = str(uuid.uuid4())
+    r = _reschedule(client, 8850, pause_id, shift_days=1, op=op)
+    assert r.status_code == 202, r.text
+    assert r.json() == {"status": "accepted"}
+    events = _events(db_engine, pid, "pause_rescheduled")
+    assert len(events) == 1
+    assert events[0].at == NOW
+    payload = events[0].payload
+    assert payload == {
+        "pause_id": pause_id,
+        "shift_days": 1,
+        "start_at": SHIFT1_START,
+        "planned_end_at": SHIFT1_END,
+    }
+    start = datetime.fromisoformat(payload["start_at"]).astimezone(MSK)
+    end = datetime.fromisoformat(payload["planned_end_at"]).astimezone(MSK)
+    assert start == TOMORROW + timedelta(days=1)
+    assert (end.date() - start.date()).days == 3  # длина та же
+    marker = day_keys.key_pause_reschedule(pid, pause_id)
+    assert _key_ref(db_engine, marker) == payload["start_at"]
+    assert _key_ref(db_engine, day_keys.key_pause_op(pid, op)) == str(pause_id)
+    assert _key_hash(db_engine, day_keys.key_pause_op(pid, op)).params_hash is not None
+
+
+def test_reschedule_approved_shift_2(client, db_engine):
+    pid = _participant(client, db_engine, 8851)
+    pause_id = _pause_row(db_engine, pid, "approved", TOMORROW)
+    r = _reschedule(client, 8851, pause_id, shift_days=2)
+    assert r.status_code == 202, r.text
+    events = _events(db_engine, pid, "pause_rescheduled")
+    assert len(events) == 1
+    assert events[0].payload == {
+        "pause_id": pause_id,
+        "shift_days": 2,
+        "start_at": "2026-11-22T21:00:00+00:00",  # 23.11 00:00 МСК
+        "planned_end_at": "2026-11-25T21:00:00+00:00",  # 26.11 00:00 МСК
+    }
+
+
+def test_reschedule_repeat_same_op(client, db_engine):
+    pid = _participant(client, db_engine, 8852)
+    pause_id = _request(client, 8852).json()["pause"]["id"]
+    op = str(uuid.uuid4())
+    assert _reschedule(client, 8852, pause_id, op=op).status_code == 202
+    again = _reschedule(client, 8852, pause_id, op=op)
+    assert again.status_code == 202, again.text
+    assert again.json() == {"status": "accepted"}
+    assert len(_events(db_engine, pid, "pause_rescheduled")) == 1
+    assert _security_events(db_engine, pid) == []
+
+
+def test_reschedule_same_op_other_shift_conflict(client, db_engine):
+    pid = _participant(client, db_engine, 8853)
+    pause_id = _request(client, 8853).json()["pause"]["id"]
+    op = str(uuid.uuid4())
+    assert _reschedule(client, 8853, pause_id, shift_days=1, op=op).status_code == 202
+    r = _reschedule(client, 8853, pause_id, shift_days=2, op=op)
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    assert _security_events(db_engine, pid) == [
+        ("client_op_id_conflict", "pause_reschedule", op)
+    ]
+    assert len(_events(db_engine, pid, "pause_rescheduled")) == 1
+
+
+def test_reschedule_op_used_for_cancel_conflict(client, db_engine):
+    pid = _participant(client, db_engine, 8854)
+    pause_id = _request(client, 8854).json()["pause"]["id"]
+    op = str(uuid.uuid4())
+    assert _cancel(client, 8854, pause_id, op=op).status_code == 202
+    r = _reschedule(client, 8854, pause_id, op=op)
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    assert _security_events(db_engine, pid) == [
+        ("client_op_id_conflict", "pause_reschedule", op)
+    ]
+    assert _events(db_engine, pid, "pause_rescheduled") == []
+
+
+def test_reschedule_second_time_already_rescheduled(client, db_engine):
+    pid = _participant(client, db_engine, 8855)
+    pause_id = _request(client, 8855).json()["pause"]["id"]
+    assert _reschedule(client, 8855, pause_id).status_code == 202
+    r = _reschedule(client, 8855, pause_id, shift_days=2)
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "PAUSE_ALREADY_RESCHEDULED"
+    assert _security_events(db_engine, pid) == []
+    assert len(_events(db_engine, pid, "pause_rescheduled")) == 1
+
+
+def test_reschedule_foreign_or_missing_pause(client, db_engine):
+    pid_a = _participant(client, db_engine, 8856)
+    pause_id = _request(client, 8856).json()["pause"]["id"]
+    pid_b = _participant(client, db_engine, 8857)
+    _not_reschedulable(_reschedule(client, 8857, pause_id))
+    _not_reschedulable(_reschedule(client, 8857, 999999))  # строки нет
+    assert _events(db_engine, pid_a, "pause_rescheduled") == []
+    assert _events(db_engine, pid_b, "pause_rescheduled") == []
+    assert not _key_exists(db_engine, day_keys.key_pause_reschedule(pid_a, pause_id))
+    assert _security_events(db_engine, pid_b) == []
+
+
+def test_reschedule_after_clock_start_key(client, db_engine):
+    pid = _participant(client, db_engine, 8858)
+    pause_id = _request(client, 8858).json()["pause"]["id"]
+    _key(db_engine, day_keys.key_pause_start(pid, pause_id), day_keys.KIND_PAUSE_START)
+    _not_reschedulable(_reschedule(client, 8858, pause_id))
+    assert _events(db_engine, pid, "pause_rescheduled") == []
+    assert not _key_exists(db_engine, day_keys.key_pause_reschedule(pid, pause_id))
+
+
+def test_reschedule_start_not_in_future(client, db_engine):
+    from main import app
+
+    pid = _participant(client, db_engine, 8859)
+    pause_id = _request(client, 8859).json()["pause"]["id"]
+    app.dependency_overrides[pause.get_now] = lambda: TOMORROW  # start_at == now
+    _not_reschedulable(_reschedule(client, 8859, pause_id))
+    assert _events(db_engine, pid, "pause_rescheduled") == []
+
+
+@pytest.mark.parametrize(
+    ("user_id", "op", "body"),
+    [
+        (8860, "v4", {"pause_id": 1, "shift_days": 0}),
+        (8864, "v4", {"pause_id": 1, "shift_days": 3}),
+        (8865, None, {"pause_id": 1, "shift_days": 1}),
+    ],
+    ids=["shift_0", "shift_3", "no_op"],
+)
+def test_reschedule_validation_is_422(client, db_engine, user_id, op, body):
+    _participant(client, db_engine, user_id)  # require_participant срабатывает раньше тела
+    headers = _init(user_id)
+    if op is not None:
+        headers["X-Client-Op-Id"] = str(uuid.uuid4())
+    r = client.post(PREFIX + "/pause/reschedule", json=body, headers=headers)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_reschedule_no_participant_is_404(client):
+    r = _reschedule(client, 8861, 1)
+    assert r.status_code == 404, r.text
+    assert r.json()["code"] == "PARTICIPANT_NOT_FOUND"
+
+
+def test_get_can_reschedule(client, db_engine):
+    _participant(client, db_engine, 8862)
+    pause_id = _request(client, 8862).json()["pause"]["id"]
+    assert _get(client, 8862).json()["can_reschedule"] is True
+    assert _reschedule(client, 8862, pause_id).status_code == 202
+    assert _get(client, 8862).json()["can_reschedule"] is False
+    pid2 = _participant(client, db_engine, 8863)
+    pause_id2 = _request(client, 8863).json()["pause"]["id"]
+    _key(db_engine, day_keys.key_pause_start(pid2, pause_id2), day_keys.KIND_PAUSE_START)
+    assert _get(client, 8863).json()["can_reschedule"] is False

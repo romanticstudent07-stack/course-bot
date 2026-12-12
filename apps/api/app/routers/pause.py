@@ -7,7 +7,9 @@
   POST /pause/cancel   — отмена заявки до старта, тело {"pause_id"}, X-Client-Op-Id (UUID4)
                          → 202 {"status": "accepted"};
   POST /pause/resume   — досрочный выход из активной паузы, тело {"pause_id"},
-                         X-Client-Op-Id (UUID4) → 202.
+                         X-Client-Op-Id (UUID4) → 202;
+  POST /pause/reschedule — перенос ещё не начавшейся паузы вперёд на 1..2 дня, тело
+                         {"pause_id", "shift_days"}, X-Client-Op-Id (UUID4) → 202 (pause-move-1a1).
 API пишет только строку заявки (INSERT participant_pauses), события, ключи idempotency_keys
 и (только при доказанной коллизии op-id) security_events.
 Статус паузы, флаг, бюджет и позицию меняет проектор v8; старт и конец по сроку — pause_ops.
@@ -19,6 +21,8 @@ GET /pause:
      start_refusal(status="approved", days=1, start_at = завтра 00:00 по поясу).
   4) start_date — местная дата next_midnight(now, tz) по поясу участника, всегда
      (и при can_request = false); клиент шлёт её в POST /pause/request (R-2026-11-21).     
+  5) can_reschedule (pause-move-1a1) — true только если открытая строка есть, status
+     requested / approved, start_at > now, нет ключа pause_start и нет маркера pause_reschedule.
 POST /pause/request (всё под замком participant:pid, одна транзакция; pause-api-a2):
   1) active_pid_locked — нет → 404;
   2) h = _params_hash(days, start_date), ключ pause_request:{pid}:{op}. Ключ есть: params_hash
@@ -60,6 +64,26 @@ X-Client-Op-Id (UUID4) обязательны, иначе 422. Всё под з�
   Маркер, событие и ключ pause_op — один commit (часы — тот же замок). _OpIdConflict — как у request:
   rollback, затем record_security_event, 409 IDEMPOTENCY_CONFLICT. Один op на /pause/request и
   на cancel/resume не сверяется (разные виды ключа): клиент даёт новый UUID на каждую операцию.
+POST /pause/reschedule (pause-move-1a1). Тело {"pause_id": int >= 1, "shift_days": 1..2} и
+X-Client-Op-Id (UUID4) обязательны, иначе 422. Всё под замком participant:pid, одна транзакция:
+  1) active_pid_locked — нет → 404;
+  2) h = _reschedule_hash(pause_id, shift_days) — свой хеш {"action": "reschedule", "pause_id",
+     "shift_days"}; _target_hash не меняется;
+  3) ключ pause_op:{pid}:{op} есть: params_hash равен h → commit, 202 «repeat» без проверок;
+     не равен (в том числе NULL) → _OpIdConflict (op_kind pause_reschedule);
+  4) строка (pid, pause_id) kind user в статусе requested / approved — нет (в том числе
+     чужая или несуществующая) → 409 PAUSE_NOT_RESCHEDULABLE без аудита;
+  5) ключ часов pause_start этой паузы есть → тот же 409;
+  6) start_at <= now → тот же 409;
+  7) новые даты по поясу участника: 00:00 местной даты start_at / planned_end_at + shift_days;
+     pause_rules.pause_days до и после равны; ValueError → WARNING с именем класса, тот же 409;
+  8) INSERT маркера pause_reschedule:{pid}:{pause_id} (ref = новая start_at ISO UTC)
+     ON CONFLICT DO NOTHING RETURNING key; пусто → 409 PAUSE_ALREADY_RESCHEDULED без аудита;
+  9) событие pause_rescheduled {"pause_id", "shift_days", "start_at", "planned_end_at"}
+     (даты ISO UTC), at = now;
+  10) INSERT ключа pause_op (ref = pause_id, params_hash = h); commit → 202 «accepted».
+  Порядок 4 → 5 → 6 → 7 → 8 фиксирован. Маркер, событие и ключ — один commit. Даты в
+  participant_pauses меняет проектор (pause-move-1a2), не API.
 now — зависимость get_now() → day_clock.utcnow() (тесты подменяют). C0/C1 не проверяются (Д10).
 Любая SQLAlchemyError (и на commit) → rollback, 503 SERVICE_UNAVAILABLE; в лог — имя класса.
 
@@ -107,6 +131,8 @@ OP_KIND_CANCEL = "pause_cancel"
 OP_KIND_RESUME = "pause_resume"
 ACTION_CANCEL = "cancel"
 ACTION_RESUME = "resume"
+OP_KIND_RESCHEDULE = "pause_reschedule"
+ACTION_RESCHEDULE = "reschedule"
 OPEN_INDEX = "participant_pauses_one_open_user_uq"
 STATUS_REQUESTED = "requested"
 CANCELLABLE = ("requested", "approved")
@@ -114,6 +140,7 @@ ACTIVE = "active"
 EVENT_CANCEL = "pause_cancel"
 EVENT_ENDED = "pause_ended"
 REASON_BY_PARTICIPANT = "by_participant"
+EVENT_RESCHEDULED = "pause_rescheduled"
 
 # 5.1
 _BUDGET_SQL = text(
@@ -170,6 +197,11 @@ _TARGET_SQL = text(
     "SELECT id, status FROM participant_pauses "
     "WHERE pid = :pid AND id = :pause_id AND kind = 'user'"
 )
+# pause-move-1a1: цель переноса — только своя пауза, с датами
+_RESCHEDULE_TARGET_SQL = text(
+    "SELECT id, status, start_at, planned_end_at FROM participant_pauses "
+    "WHERE pid = :pid AND id = :pause_id AND kind = 'user'"
+)
 
 
 class _OpIdConflict(Exception):
@@ -201,6 +233,12 @@ class PauseTargetIn(BaseModel):
     pause_id: int = Field(ge=1)
 
 
+class PauseRescheduleIn(BaseModel):
+    # перенос паузы (pause-move-1a1); лишние поля отбрасываются
+    pause_id: int = Field(ge=1)
+    shift_days: int = Field(ge=1, le=2)
+
+
 class PauseOut(BaseModel):
     id: int
     status: str
@@ -214,6 +252,7 @@ class PauseStatusOut(BaseModel):
     cycle_ends_at: datetime | None
     pause: PauseOut | None
     can_request: bool
+    can_reschedule: bool
     refusal: str | None
     start_date: date
 
@@ -262,6 +301,18 @@ def _not_cancellable() -> HTTPException:
 
 def _not_active() -> HTTPException:
     return _error(status.HTTP_409_CONFLICT, "PAUSE_NOT_ACTIVE", "Активной паузы нет.")
+
+
+def _not_reschedulable() -> HTTPException:
+    return _error(
+        status.HTTP_409_CONFLICT, "PAUSE_NOT_RESCHEDULABLE", "Паузу уже нельзя перенести."
+    )
+
+
+def _already_rescheduled() -> HTTPException:
+    return _error(
+        status.HTTP_409_CONFLICT, "PAUSE_ALREADY_RESCHEDULED", "Паузу уже переносили."
+    )
 
 
 def _refused(reason: str) -> HTTPException:
@@ -375,6 +426,16 @@ def _target_hash(action: str, pause_id: int) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
+def _reschedule_hash(pause_id: int, shift_days: int) -> str:
+    """sha256 каноничного JSON цели reschedule — сверка повтора (pause-move-1a1)."""
+    payload = json.dumps(
+        {"action": ACTION_RESCHEDULE, "pause_id": pause_id, "shift_days": shift_days},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
 def _repeat(session: Session, pid: uuid.UUID, op: str, h: str) -> Any:
     """Шаг 2: прежняя строка по op, None — нет; ключ с другим params_hash → _OpIdConflict."""
     key_row = session.execute(
@@ -404,6 +465,21 @@ def _local_start_date(now: datetime, tz: str | None) -> date:
     return _utc(start).astimezone(day_clock.zone(tz)).date()
 
 
+def _can_reschedule(session: Session, pid: uuid.UUID, open_row: Any, now: datetime) -> bool:
+    """GET: перенос доступен (pause-move-1a1) — без записи и без замка."""
+    if open_row is None or open_row.status not in CANCELLABLE:
+        return False
+    if _utc(open_row.start_at) <= _utc(now):
+        return False
+    for key in (
+        day_keys.key_pause_start(pid, open_row.id),
+        day_keys.key_pause_reschedule(pid, open_row.id),
+    ):
+        if session.execute(_KEY_EXISTS_SQL, {"key": key}).first() is not None:
+            return False
+    return True
+
+
 def read_status(session: Session, tg_user_id: int, now: datetime) -> PauseStatusOut:
     found = find_active_participant(session, tg_user_id)
     if found is None:
@@ -424,6 +500,7 @@ def read_status(session: Session, tg_user_id: int, now: datetime) -> PauseStatus
         cycle_ends_at=_utc(cycle_ends_at) if cycle_ends_at is not None else None,
         pause=_pause_out(open_row) if open_row is not None else None,
         can_request=refusal is None,
+        can_reschedule=_can_reschedule(session, pid, open_row, now),
         refusal=refusal,
         start_date=_local_start_date(now, tz),
     )
@@ -638,6 +715,111 @@ def resume_pause(
     )
 
 
+def _shifted(
+    start_at: datetime, planned_end_at: datetime, tz: str | None, shift_days: int
+) -> tuple[datetime, datetime]:
+    """Шаг 7: 00:00 местных дат + shift_days → UTC; длина та же. Ошибка → ValueError."""
+    z = day_clock.zone(tz)
+    n = pause_rules.pause_days(start_at, planned_end_at, tz)
+    shift = timedelta(days=shift_days)
+    start_day = _utc(start_at).astimezone(z).date() + shift
+    end_day = _utc(planned_end_at).astimezone(z).date() + shift
+    new_start = datetime.combine(start_day, time(0, 0), tzinfo=z).astimezone(timezone.utc)
+    new_end = datetime.combine(end_day, time(0, 0), tzinfo=z).astimezone(timezone.utc)
+    if pause_rules.pause_days(new_start, new_end, tz) != n:
+        raise ValueError("pause/reschedule: длина паузы изменилась")
+    return new_start, new_end
+
+
+def reschedule_pause(
+    session: Session,
+    tg_user_id: int,
+    op_id: uuid.UUID,
+    pause_id: int,
+    shift_days: int,
+    now: datetime,
+) -> str:
+    """Шаги 1–10 → accepted / repeat (pause-move-1a1). Маркер, событие и ключ pause_op —
+    один commit под замком. Ошибки — HTTPException / _OpIdConflict / SQLAlchemyError."""
+    # 1) участник под замком
+    pid = active_pid_locked(session, tg_user_id)
+    if pid is None:
+        raise _released(session, _participant_not_found())
+
+    # 2) хеш цели; 3) повтор того же op — раньше всех проверок
+    op = str(op_id)
+    h = _reschedule_hash(pause_id, shift_days)
+    key_row = session.execute(_KEY_HASH_SQL, {"key": day_keys.key_pause_op(pid, op)}).first()
+    if key_row is not None:
+        if key_row.params_hash != h:
+            raise _OpIdConflict(pid, op, OP_KIND_RESCHEDULE)
+        session.commit()
+        return "repeat"
+
+    # 4) цель — только своя пауза requested / approved; чужая / нет → тот же 409 без аудита
+    target = session.execute(
+        _RESCHEDULE_TARGET_SQL, {"pid": pid, "pause_id": pause_id}
+    ).first()
+    if target is None or target.status not in CANCELLABLE:
+        raise _released(session, _not_reschedulable())
+
+    # 5) часы уже обработали старт → поздно
+    clock_key = day_keys.key_pause_start(pid, target.id)
+    if session.execute(_KEY_EXISTS_SQL, {"key": clock_key}).first() is not None:
+        raise _released(session, _not_reschedulable())
+
+    # 6) пауза уже должна была начаться
+    if _utc(target.start_at) <= _utc(now):
+        raise _released(session, _not_reschedulable())
+
+    # 7) новые даты по поясу участника
+    state = _state(session, pid)
+    tz = state.tz if state is not None else None
+    try:
+        new_start, new_end = _shifted(target.start_at, target.planned_end_at, tz, shift_days)
+    except ValueError as exc:
+        logger.warning("pause/reschedule: даты не считаны (%s)", type(exc).__name__)
+        raise _released(session, _not_reschedulable()) from None
+    start_iso = _utc(new_start).isoformat()
+    end_iso = _utc(new_end).isoformat()
+
+    # 8) маркер: одна пауза переносится один раз
+    added = session.execute(
+        _INSERT_KEY_SQL,
+        {
+            "key": day_keys.key_pause_reschedule(pid, target.id),
+            "kind": day_keys.KIND_PAUSE_RESCHEDULE,
+            "ttl": day_keys.TTL_BY_KIND[day_keys.KIND_PAUSE_RESCHEDULE],
+            "ref": start_iso,
+        },
+    ).first()
+    if added is None:
+        raise _released(session, _already_rescheduled())
+
+    # 9) событие для проектора (pause-move-1a2)
+    session.execute(
+        _INSERT_EVENT_SQL,
+        {
+            "pid": pid,
+            "kind": EVENT_RESCHEDULED,
+            "payload": json.dumps(
+                {
+                    "pause_id": target.id,
+                    "shift_days": shift_days,
+                    "start_at": start_iso,
+                    "planned_end_at": end_iso,
+                }
+            ),
+            "at": now,
+        },
+    )
+
+    # 10) ключ pause_op; commit — ответ только после него
+    _insert_op_key(session, pid, op, target.id, h)
+    session.commit()
+    return "accepted"
+
+
 def _run(session: Session, tg_user_id: int, name: str, fn: Any, *args: Any) -> Any:
     """Общая обёртка: rollback и лог при HTTPException, 503 при SQLAlchemyError;
     _OpIdConflict → rollback, затем аудит в отдельной транзакции, 409 IDEMPOTENCY_CONFLICT."""
@@ -772,4 +954,38 @@ def post_pause_resume(
         session, ctx.tg_user_id, "pause/resume", resume_pause, client_op_id, body.pause_id, now
     )
     logger.info("pause/resume: tg_user_id=%s status=%s", ctx.tg_user_id, outcome)
+    return AcceptedOut(status="accepted")
+
+
+@router.post(
+    "/pause/reschedule",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=AcceptedOut,
+    responses={
+        **_COMMON,
+        409: {
+            "description": "PAUSE_NOT_RESCHEDULABLE / PAUSE_ALREADY_RESCHEDULED / "
+            "IDEMPOTENCY_CONFLICT"
+        },
+        422: {"description": "VALIDATION_ERROR"},
+    },
+)
+def post_pause_reschedule(
+    body: PauseRescheduleIn,
+    client_op_id: Annotated[UUID4, Header(alias=CLIENT_OP_ID_HEADER)],
+    ctx: AuthContext = Depends(require_participant),
+    session: Session = Depends(get_db_session),
+    now: datetime = Depends(get_now),
+) -> AcceptedOut:
+    outcome = _run(
+        session,
+        ctx.tg_user_id,
+        "pause/reschedule",
+        reschedule_pause,
+        client_op_id,
+        body.pause_id,
+        body.shift_days,
+        now,
+    )
+    logger.info("pause/reschedule: tg_user_id=%s status=%s", ctx.tg_user_id, outcome)
     return AcceptedOut(status="accepted")
