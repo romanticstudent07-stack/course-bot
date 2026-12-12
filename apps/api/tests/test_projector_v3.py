@@ -29,7 +29,7 @@ NEXT_DAY = datetime(2030, 1, 2, 1, 0, tzinfo=timezone.utc)
 
 
 def test_version_is_7():
-    assert PROJECTOR_VERSION == 9  # api-pause-3b
+    assert PROJECTOR_VERSION == 10  # api-pause-3b
 
 
 def _open_day(engine, tg_user_id: int):

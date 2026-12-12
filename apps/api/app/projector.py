@@ -15,7 +15,7 @@ docs/tasks/iter2-api-2a.md, раздел 8, и docs/tasks/iter2-api-2b.md, ра�
   - I2 fsm_participant: pre_registered → onboarding по mini_app_first_consent (6А, D-11);
   - I2 checkpoint_table: participant_state_checkpoints (pid, last_event_id, at).
 
-Виды событий (PROJECTOR_VERSION 9, api-pause-3b; выдержки — docs/tasks/life-ops-a.md, раздел 7,
+Виды событий (PROJECTOR_VERSION 10, pause-move-1a2; выдержки — docs/tasks/life-ops-a.md, раздел 7,
 docs/tasks/projector-i3-2.md, разделы 3–4 и 7, docs/tasks/api-sleep-1a.md, раздел 4, и
 docs/tasks/api-sleep-1b.md, разделы 4 и 7, docs/tasks/api-revive-1.md, разделы 4 и 7,
 docs/tasks/api-pause-1a.md, разделы 2, 4 и 5, docs/tasks/api-pause-3b.md, разделы 3 и 7):
@@ -115,6 +115,12 @@ docs/tasks/api-pause-1a.md, разделы 2, 4 и 5, docs/tasks/api-pause-3b.md
         reissue_day(текущая позиция, day_start = D) (Р7); возврат by_participant —
         pause_rules.refund_days, только если start_at ≥ cycle_start_at после roll_cycle по at,
         остаток не выше 14 (Р8).
+      pause_rescheduled {pause_id, shift_days, start_at, planned_end_at} (v10, pause-move-1a2):
+        requested | approved → start_at и planned_end_at сдвинуты, статус тот же. Проверки:
+        payload (shift_days 1 | 2, даты ISO с поясом, конец позже начала) → строка паузы →
+        повтор → статус → строка состояния → местная дата нового начала = дата старого +
+        shift_days (day_clock.zone(tz)) → длина pause_rules.pause_days та же. Повтор (даты уже
+        те же) — пропуск, INFO, без WARNING. participant_state и pause_budgets не трогаются.
     Всё — в SAVEPOINT события. Уведомлений (outbox) нет.
   reissue_day(conn, pid, target, at, tz, day_start=None) — внутренняя функция, не событие и не
   day_entered: позиция = target, missed_streak 0, day_started_at = D = day_start или
@@ -153,8 +159,8 @@ kind и именем класса ошибки (без payload и pid), проп
 всей пачки, как раньше.
 participant_events только читается; at и payload читаются для day_entered, restart_paid,
 revive_by_author и видов пауз;
-payload — для day_report_submitted, life_op, day_closed и tz_set; в лог не идут.
-participant_pauses (0018) — SELECT и UPDATE (status, stage_no, restart_no, ended_at), INSERT нет.
+payload — для pause_rescheduled, day_report_submitted, life_op, day_closed и tz_set; в лог не идут.
+participant_pauses (0018) — SELECT и UPDATE (status, stage_no, restart_no, ended_at); start_at, planned_end_at — 0023; INSERT нет.
 pause_budgets (0018) — SELECT, INSERT в day_entered и pause_started (ON CONFLICT DO NOTHING),
 UPDATE (остаток, cycle_start_at) в паузах, UPSERT в restart_paid.
 author_pause_reason и last_seen_publish_epoch не трогаются.
@@ -192,7 +198,7 @@ logger = logging.getLogger("app.projector")
 BATCH_SIZE = 500
 POLL_SECONDS = 1.0
 RETRY_SECONDS = 5.0
-PROJECTOR_VERSION = 9
+PROJECTOR_VERSION = 10
 # «Часы» пауз (api-pause-1b, Ч1): тот же интервал, что у life_ops.LIFE_OPS_INTERVAL_S.
 PAUSE_OPS_INTERVAL_S = life_ops.LIFE_OPS_INTERVAL_S
 PHASE_PRE_REGISTERED = "pre_registered"
@@ -219,6 +225,9 @@ EVENT_KIND_PAUSE_CANCEL = "pause_cancel"
 EVENT_KIND_PAUSE_START_FAILED = "pause_start_failed"
 EVENT_KIND_PAUSE_STARTED = "pause_started"
 EVENT_KIND_PAUSE_ENDED = "pause_ended"
+# Перенос заявки на паузу (pause-move-1a2); писатель — API (pause-move-1a1).
+EVENT_KIND_PAUSE_RESCHEDULED = "pause_rescheduled"
+PAUSE_RESCHEDULE_SHIFTS = (1, 2)
 PAUSE_END_EXPIRED = "expired"
 PAUSE_END_BY_PARTICIPANT = "by_participant"
 PAUSE_END_REASONS = (PAUSE_END_EXPIRED, PAUSE_END_BY_PARTICIPANT)
@@ -577,6 +586,16 @@ _START_PAUSE = text(
     """
     UPDATE participant_pauses
     SET status = 'active', stage_no = :s, restart_no = :r
+    WHERE id = :id AND pid = :pid AND kind = 'user' AND status IN ('requested', 'approved')
+    RETURNING id
+    """
+)
+
+# pause_rescheduled (pause-move-1a2): даты заявки, которая ещё не началась (права 0023).
+_RESCHEDULE_PAUSE = text(
+    """
+    UPDATE participant_pauses
+    SET start_at = :s, planned_end_at = :e
     WHERE id = :id AND pid = :pid AND kind = 'user' AND status IN ('requested', 'approved')
     RETURNING id
     """
@@ -1211,6 +1230,44 @@ def pause_reason_from_payload(payload: Any, allowed: Sequence[str]) -> str | Non
     return reason
 
 
+def _aware_datetime(value: Any) -> datetime | None:
+    """Непустая строка ISO с поясом → datetime, иначе None."""
+    raw = _str_value(value)
+    if raw is None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed
+
+
+def pause_reschedule_from_payload(
+    payload: Any,
+) -> tuple[int, int, datetime, datetime] | None:
+    """(pause_id, shift_days, start_at, planned_end_at) из payload pause_rescheduled или None.
+
+    pause_id — как pause_id_from_payload; shift_days — int (не bool) 1 или 2; даты — непустые
+    строки ISO с поясом; planned_end_at позже start_at.
+    """
+    data = _payload_dict(payload)
+    if data is None:
+        return None
+    pause_id = pause_id_from_payload(data)
+    shift_days = _int_value(data.get("shift_days"))
+    if pause_id is None or shift_days is None or shift_days not in PAUSE_RESCHEDULE_SHIFTS:
+        return None
+    start_at = _aware_datetime(data.get("start_at"))
+    planned_end_at = _aware_datetime(data.get("planned_end_at"))
+    if start_at is None or planned_end_at is None:
+        return None
+    if not planned_end_at > start_at:
+        return None
+    return pause_id, shift_days, start_at, planned_end_at
+
+
 def _utc(ts: datetime) -> datetime:
     return ts.astimezone(timezone.utc)
 
@@ -1450,6 +1507,53 @@ def _apply_pause_ended(
     return True
 
 
+def _apply_pause_rescheduled(
+    conn: Connection, event_id: int, pid: uuid.UUID, kind: str, payload: Any
+) -> bool:
+    """Перенос заявки (pause-move-1a2 §7): проверки п.1–8 строго по порядку; at не читается."""
+    parsed = pause_reschedule_from_payload(payload)  # 1
+    if parsed is None:
+        _skip(event_id, kind, "bad payload")
+        return False
+    pause_id, shift_days, new_start, new_end = parsed
+    row = conn.execute(_SELECT_PAUSE, {"id": pause_id, "pid": pid}).first()  # 2
+    if row is None:
+        _skip(event_id, kind, "pause: not found")
+        return False
+    if _utc(row.start_at) == _utc(new_start) and _utc(row.planned_end_at) == _utc(new_end):  # 3
+        logger.info("projector: %s пропущен: already rescheduled, event id=%s", kind, event_id)
+        return False
+    if row.status not in ("requested", "approved"):  # 4
+        _skip(event_id, kind, "pause: status not allowed")
+        return False
+    state = conn.execute(_SELECT_PAUSE_STATE, {"pid": pid}).first()  # 5
+    if state is None:
+        _skip(event_id, kind, "no state")
+        return False
+    tz = state.tz
+    zone = day_clock.zone(tz)  # 6
+    expected_date = (row.start_at + timedelta(days=shift_days)).astimezone(zone).date()
+    if new_start.astimezone(zone).date() != expected_date:
+        _skip(event_id, kind, "bad payload")
+        return False
+    try:  # 7
+        same_length = pause_rules.pause_days(
+            row.start_at, row.planned_end_at, tz
+        ) == pause_rules.pause_days(new_start, new_end, tz)
+    except ValueError:
+        same_length = False
+    if not same_length:
+        _skip(event_id, kind, "bad payload")
+        return False
+    applied = conn.execute(  # 8
+        _RESCHEDULE_PAUSE, {"id": pause_id, "pid": pid, "s": new_start, "e": new_end}
+    ).first()
+    if applied is None:
+        _skip(event_id, kind, "pause: status not allowed")
+        return False
+    return True
+
+
 def _apply_event(
     conn: Connection,
     event_id: int,
@@ -1501,6 +1605,8 @@ def _apply_event(
         return _apply_pause_started(conn, event_id, pid, kind, at, payload)
     if kind == EVENT_KIND_PAUSE_ENDED:
         return _apply_pause_ended(conn, event_id, pid, kind, at, payload)
+    if kind == EVENT_KIND_PAUSE_RESCHEDULED:
+        return _apply_pause_rescheduled(conn, event_id, pid, kind, payload)
     _skip(event_id, kind, "unknown kind")
     return False
 

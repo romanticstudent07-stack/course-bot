@@ -1,4 +1,5 @@
-"""Проектор v8–v9 (api-pause-1a раздел 8; api-pause-3b): паузы участника. С БД — только CI.
+"""Проектор v8–v10 (api-pause-1a раздел 8; api-pause-3b; pause-move-1a2 §9): паузы участника.
+С БД — только CI.
 
 Фикстуры — по образцу tests/test_projector_restart.py. Строку participant_pauses и события
 пишет тест напрямую владельцем БД (писателей ещё нет: T3, T4, часы T2b); состояние
@@ -136,8 +137,8 @@ def _pause_row(engine, pause_id: int):
     with engine.connect() as conn:
         return conn.execute(
             text(
-                "SELECT status, stage_no, restart_no, ended_at FROM participant_pauses "
-                "WHERE id = :i"
+                "SELECT status, stage_no, restart_no, ended_at, start_at, planned_end_at "
+                "FROM participant_pauses WHERE id = :i"
             ),
             {"i": pause_id},
         ).one()
@@ -156,6 +157,33 @@ def _start(engine, pid, pause_id: int) -> None:
     _event(engine, pid, "pause_started", {"pause_id": pause_id}, STARTED_AT)
 
 
+def _resched(pause_id: int, shift, start: datetime, end: datetime) -> dict:
+    """Payload pause_rescheduled (pause-move-1a1 §7): даты — _u(x).isoformat()."""
+    return {
+        "pause_id": pause_id,
+        "shift_days": shift,
+        "start_at": _u(start).isoformat(),
+        "planned_end_at": _u(end).isoformat(),
+    }
+
+
+def _infos(caplog) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "app.projector" and r.levelno == logging.INFO
+    ]
+
+
+def _dates(engine, pause_id: int) -> tuple[datetime, datetime]:
+    row = _pause_row(engine, pause_id)
+    return _u(row.start_at), _u(row.planned_end_at)
+
+
+DAY = timedelta(days=1)
+RESCHED_AT = datetime(2026, 11, 19, 12, 0, tzinfo=MSK)
+
+
 # P1: requested → approved → active → ended expired.
 def test_p1_path_expired(db_engine):
     pid = _active(db_engine, 4801)
@@ -171,7 +199,7 @@ def test_p1_path_expired(db_engine):
     state = _state(db_engine, pid)
     assert list(state.status_flags) == ["pause_user"]
     assert state.lifecycle_phase == "sleeping"
-    assert state.projector_version == 9
+    assert state.projector_version == 10
     assert _budget(db_engine, pid).days_budget_remaining_annual == 14 - 3
 
     ended_at = END + timedelta(minutes=5)
@@ -411,3 +439,161 @@ def test_p12_late_buttons_after_auto_start(db_engine, caplog):
         if r.name == "app.projector" and r.levelno == logging.INFO
     ]
     assert any("пропущен: пауза уже active" in m for m in infos)
+
+
+# P13: перенос requested на +1 день — даты сдвинуты, статус, состояние и бюджет те же.
+def test_p13_reschedule_requested_plus_one(db_engine):
+    pid = _active(db_engine, 4813)
+    pause_id = _pause(db_engine, pid)
+    state_before = _state(db_engine, pid)
+    budget_before = _budget(db_engine, pid)
+    _event(
+        db_engine, pid, "pause_rescheduled",
+        _resched(pause_id, 1, START + DAY, END + DAY), RESCHED_AT,
+    )
+    assert run_once(db_engine) == ProjectorResult(processed=1, skipped=0)
+    row = _pause_row(db_engine, pause_id)
+    assert row.status == "requested"
+    assert (_u(row.start_at), _u(row.planned_end_at)) == (_u(START + DAY), _u(END + DAY))
+    state = _state(db_engine, pid)
+    assert list(state.status_flags) == list(state_before.status_flags)
+    assert state.lifecycle_phase == state_before.lifecycle_phase
+    assert (state.stage_no, state.module_no, state.day_no) == POSITION
+    assert _u(state.day_started_at) == _u(state_before.day_started_at)
+    assert _budget(db_engine, pid) == budget_before
+
+
+# P14: перенос approved на +2 дня — даты сдвинуты, статус approved.
+def test_p14_reschedule_approved_plus_two(db_engine):
+    pid = _active(db_engine, 4814)
+    pause_id = _pause(db_engine, pid)
+    _event(db_engine, pid, "pause_approved", {"pause_id": pause_id}, APPROVE_AT)
+    assert run_once(db_engine) == ProjectorResult(processed=1, skipped=0)
+    _event(
+        db_engine, pid, "pause_rescheduled",
+        _resched(pause_id, 2, START + 2 * DAY, END + 2 * DAY), RESCHED_AT,
+    )
+    assert run_once(db_engine) == ProjectorResult(processed=1, skipped=0)
+    row = _pause_row(db_engine, pause_id)
+    assert row.status == "approved"
+    assert (_u(row.start_at), _u(row.planned_end_at)) == (_u(START + 2 * DAY), _u(END + 2 * DAY))
+
+
+# P15: пауза не requested / approved или чужая — пропуск, даты целы, WARNING.
+@pytest.mark.parametrize("case", ["active", "cancelled", "ended", "other_pid"])
+def test_p15_reschedule_not_allowed(db_engine, caplog, case):
+    pid = _active(db_engine, 4815)
+    pause_id = _pause(db_engine, pid)
+    event_pid = pid
+    if case == "active":
+        _start(db_engine, pid, pause_id)
+    elif case == "cancelled":
+        _event(db_engine, pid, "pause_cancel", {"pause_id": pause_id}, APPROVE_AT)
+    elif case == "ended":
+        _start(db_engine, pid, pause_id)
+        _event(
+            db_engine, pid, "pause_ended", {"pause_id": pause_id, "reason": "expired"},
+            END + timedelta(minutes=5),
+        )
+    else:
+        event_pid = _active(db_engine, 4816)
+    run_once(db_engine)
+    before = _dates(db_engine, pause_id)
+    caplog.clear()
+    caplog.set_level(logging.WARNING, logger="app.projector")
+    _event(
+        db_engine, event_pid, "pause_rescheduled",
+        _resched(pause_id, 1, START + DAY, END + DAY), RESCHED_AT,
+    )
+    assert run_once(db_engine) == ProjectorResult(processed=0, skipped=1)
+    assert _dates(db_engine, pause_id) == before
+    expected = "pause: not found" if case == "other_pid" else "pause: status not allowed"
+    assert any(expected in m for m in _warnings(caplog))
+
+
+def _bad_payload(case: str, pause_id: int):
+    good = _resched(pause_id, 1, START + DAY, END + DAY)
+    if case == "not_dict":
+        return [pause_id, 1]
+    if case == "no_pause_id":
+        return {k: v for k, v in good.items() if k != "pause_id"}
+    if case == "pause_id_true":
+        return {**good, "pause_id": True}
+    if case == "shift_3":
+        return {**good, "shift_days": 3}
+    if case == "shift_true":
+        return {**good, "shift_days": True}
+    if case == "shift_str":
+        return {**good, "shift_days": "1"}
+    if case == "start_x":
+        return {**good, "start_at": "x"}
+    if case == "start_naive":
+        return {**good, "start_at": (START + DAY).replace(tzinfo=None).isoformat()}
+    if case == "end_not_after_start":
+        return {**good, "planned_end_at": good["start_at"]}
+    if case == "shift_mismatch":
+        return _resched(pause_id, 1, START + 2 * DAY, END + 2 * DAY)
+    if case == "length_changed":
+        return _resched(pause_id, 1, START + DAY, END + 2 * DAY)
+    raise AssertionError(case)
+
+
+# P16: битый payload — пропуск, WARNING «bad payload», даты целы.
+@pytest.mark.parametrize(
+    "case",
+    [
+        "not_dict",
+        "no_pause_id",
+        "pause_id_true",
+        "shift_3",
+        "shift_true",
+        "shift_str",
+        "start_x",
+        "start_naive",
+        "end_not_after_start",
+        "shift_mismatch",
+        "length_changed",
+    ],
+)
+def test_p16_reschedule_bad_payload(db_engine, caplog, case):
+    pid = _active(db_engine, 4817)
+    pause_id = _pause(db_engine, pid)
+    before = _dates(db_engine, pause_id)
+    caplog.clear()
+    caplog.set_level(logging.WARNING, logger="app.projector")
+    _event(db_engine, pid, "pause_rescheduled", _bad_payload(case, pause_id), RESCHED_AT)
+    assert run_once(db_engine) == ProjectorResult(processed=0, skipped=1)
+    assert _dates(db_engine, pause_id) == before
+    assert _pause_row(db_engine, pause_id).status == "requested"
+    assert any("bad payload" in m for m in _warnings(caplog))
+
+
+# P17: перенос +1, затем pause_started — пауза active с новой даты, списано 3 дня.
+def test_p17_reschedule_then_started(db_engine):
+    pid = _active(db_engine, 4818)
+    pause_id = _pause(db_engine, pid)
+    _event(
+        db_engine, pid, "pause_rescheduled",
+        _resched(pause_id, 1, START + DAY, END + DAY), RESCHED_AT,
+    )
+    _event(db_engine, pid, "pause_started", {"pause_id": pause_id}, STARTED_AT + DAY)
+    assert run_once(db_engine) == ProjectorResult(processed=2, skipped=0)
+    row = _pause_row(db_engine, pause_id)
+    assert row.status == "active"
+    assert _u(row.start_at) == _u(START + DAY)
+    assert _budget(db_engine, pid).days_budget_remaining_annual == 14 - 3
+
+
+# P18: повтор того же события — пропуск с INFO, без WARNING, сдвиг один раз.
+def test_p18_reschedule_repeat_info(db_engine, caplog):
+    pid = _active(db_engine, 4819)
+    pause_id = _pause(db_engine, pid)
+    caplog.clear()
+    caplog.set_level(logging.INFO, logger="app.projector")
+    payload = _resched(pause_id, 1, START + DAY, END + DAY)
+    _event(db_engine, pid, "pause_rescheduled", payload, RESCHED_AT)
+    _event(db_engine, pid, "pause_rescheduled", payload, RESCHED_AT)
+    assert run_once(db_engine) == ProjectorResult(processed=1, skipped=1)
+    assert any("already rescheduled" in m for m in _infos(caplog))
+    assert _warnings(caplog) == []
+    assert _dates(db_engine, pause_id) == (_u(START + DAY), _u(END + DAY))
