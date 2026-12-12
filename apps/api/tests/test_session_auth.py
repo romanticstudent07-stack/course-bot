@@ -51,7 +51,7 @@ NOW = 1_800_000_000
 FORM_CONFIG = "/miniapp/v1/onboarding/form/config"  # require_auth, без БД
 ME_CARD = "/miniapp/v1/me/card"  # require_participant
 
-# 16 маршрутов участника (6.4) — require_participant.
+# 17 маршрутов участника (6.4) — require_participant.
 PARTICIPANT_ROUTES = {
     ("GET", "/miniapp/v1/onboarding/form"),
     ("POST", "/miniapp/v1/onboarding/form"),
@@ -63,6 +63,7 @@ PARTICIPANT_ROUTES = {
     ("POST", "/miniapp/v1/pause/request"),
     ("POST", "/miniapp/v1/pause/cancel"),
     ("POST", "/miniapp/v1/pause/resume"),
+    ("POST", "/miniapp/v1/pause/reschedule"),
     ("GET", "/miniapp/v1/checkup/config"),
     ("GET", "/miniapp/v1/checkup/status"),
     ("POST", "/miniapp/v1/checkup/submit"),
@@ -390,10 +391,10 @@ def test_t8_token_and_authorization_not_logged(client, caplog, known_pid):
 
 
 def test_t9_route_table(client):
-    """Каждый /miniapp/v1 (кроме /auth*) — под require_auth; 16 маршрутов 6.4 — require_participant.
+    """Каждый /miniapp/v1 (кроме /auth*) — под require_auth; 17 маршрутов 6.4 — require_participant.
 
     Поведенчески: без заголовков → 401; токен pre_participant → 403 AUTH_PARTICIPANT_REQUIRED
-    ровно на 16 маршрутах участника (зависимость срабатывает раньше разбора тела).
+    ровно на 17 маршрутах участника (зависимость срабатывает раньше разбора тела).
     """
     pre = make_session_jwt(PRE_SUB, "pre_participant")
     forbidden: set[tuple[str, str]] = set()
@@ -410,7 +411,7 @@ def test_t9_route_table(client):
             if r.status_code == 403 and r.json().get("code") == "AUTH_PARTICIPANT_REQUIRED":
                 forbidden.add((m, path))
             checked += 1
-    assert checked == 22  # 20 маршрутов 6.4 + texts (2)
+    assert checked == 23  # 21 маршрут 6.4 + texts (2); pause-move-1a1
     assert forbidden == PARTICIPANT_ROUTES
 
 
