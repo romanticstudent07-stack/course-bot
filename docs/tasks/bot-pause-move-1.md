@@ -12,7 +12,7 @@
 Наблюдатель пауз видит маркер и шлёт Автору в админ-тему ОДИН алерт с новыми первым и последним днём.
 Алерт уходит только после того, как проектор применил перенос: тогда даты в строке уже новые.
 
-## 3. Что уже в main (по коду @b47ec39, проверено ШТАБом)
+## 3. Что уже в main (по коду @b47ec39, day_keys.py прочитан ШТАБом целиком; routers/pause.py, projector.py — по git grep ШТАБа)
 - api пишет ключ idempotency_keys «pause_reschedule:{pid}:{pause_id}»; формат ключа — day_keys.py:188–190 @b47ec39 [по коду]
   (f"pause_reschedule:{pid}:{pause_id}"). result_ref маркера — новая start_at в ISO UTC (day_keys.py:38–39; routers/pause.py:80, 790).
 - Проектор v10 применяет pause_rescheduled: меняет start_at и planned_end_at (projector.py:1510, #371). Миграция 0023 в main.
@@ -34,9 +34,9 @@
 - Р5. Текст — заглушка до 0-Б [DESIGNER: тексты курса — только заглушки].
 
 ## 5. ЧТО ПРОЧИТАТЬ (исполнитель)
-AGENT-BRIEF.md 17,1 КБ; docs/decisions/DECISIONS.md 8,2; docs/process/CANON-CHECK.md 4,9; эта карточка ≈ 9;
+AGENT-BRIEF.md 17,1 КБ; docs/decisions/DECISIONS.md 8,2; docs/process/CANON-CHECK.md 4,9; эта карточка ≈ 13;
 apps/bot/bot/pause.py 9,9; apps/bot/bot/pause_watch.py 6,6; apps/bot/bot/texts.py 18,7; apps/bot/tests/test_pause.py 13,7.
-Чтение ≈ 88 КБ. outbox.py, apps/api/**, projector, миграции, docs/architecture не открывать.
+Чтение ≈ 92 КБ (wc -c Автора: файлы @b47ec39, карточка @2a9d14e). outbox.py, apps/api/**, projector, миграции, docs/architecture не открывать.
 
 ## 6. Файлы
 Изменить: apps/bot/bot/pause.py; apps/bot/bot/pause_watch.py; apps/bot/bot/texts.py; apps/bot/tests/test_pause.py.
@@ -60,7 +60,7 @@ key в idempotency_keys уникален (ON CONFLICT (key) в KEY_TTL) → ст
     moved_ref is None → False;
     parsed = datetime.fromisoformat(row.moved_ref); ValueError или TypeError → WARNING, False;
     parsed.tzinfo is None или parsed.utcoffset() is None → WARNING, False;
-    иначе return row.start_at == parsed  (оба aware: == сравнивает моменты, +03:00 и +00:00 совпадают).
+    иначе return _aware(row.start_at) == parsed  (оба aware: == сравнивает моменты, +03:00 и +00:00 совпадают).
 WARNING: «pause: moved — result_ref не разобран (%s)» с именем класса ошибки или «naive»; без pid, ключа и дат.
 Известный минус: битый result_ref даёт WARNING на каждом тике, пока строка в окне 10 дней (маркер пишет только api).
 7.6 labels_for(row, n, decided) — подпись прежняя. Текущее тело — в _status_labels(row, n, decided) без изменений логики;
