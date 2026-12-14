@@ -8,7 +8,8 @@
 
 Решения карточки: молчание Автора до start_at = авто-разрешение (Р1); решение пишется только
 при status = 'requested' AND now() < start_at, now() — из БД в той же транзакции (Р2).
-Шлём только по ТЕКУЩЕМУ статусу строки; пропущенные статусы не досылаются (Р9), кроме алерта.
+Шлём только по ТЕКУЩЕМУ статусу строки; пропущенные статусы не досылаются (Р9), кроме алертов (auto, moved).
+moved — маркер pause_reschedule есть и start_at == result_ref (проектор применил).
 
 Права app_bot (0009, 0011, 0013, 0018, 0021) — SQL ниже использует только их:
     participant_pauses (id, pid, kind, status, start_at, planned_end_at, created_at) — SELECT (0021)
@@ -41,10 +42,13 @@ logger = logging.getLogger(__name__)
 # --- SQL (карточка §5) ---
 WATCH = """SELECT p.id, p.pid, p.status, p.start_at, p.planned_end_at,
   r.tg_user_id, r.short_no, s.tz, now() AS db_now,
-  (p.status = 'requested' AND now() < p.start_at) AS open
+  (p.status = 'requested' AND now() < p.start_at) AS open,
+  k.result_ref AS moved_ref
 FROM participant_pauses p
 JOIN tg_user_registry r ON r.pid = p.pid
 LEFT JOIN participant_state s ON s.pid = p.pid
+LEFT JOIN idempotency_keys k
+  ON k.key = 'pause_reschedule:' || p.pid::text || ':' || p.id::text
 WHERE p.kind = 'user' AND r.tombstoned_at IS NULL
   AND p.created_at > now() - interval '10 days'
 ORDER BY p.id"""
@@ -70,6 +74,7 @@ ACTIVE = "active"
 ENDING = "ending"
 ENDED = "ended"
 AUTO = "auto"
+MOVED = "moved"
 _STATUS_LABELS = frozenset({APPROVED_L, REJECTED_L, CANCELLED, ENDED})
 
 # --- Коды decide ---
@@ -104,6 +109,7 @@ class Row(NamedTuple):
     tz: str | None
     db_now: datetime
     open: bool
+    moved_ref: str | None = None
 
 
 # --- ключи ---
@@ -153,8 +159,31 @@ def is_ending(row: Row, n: int) -> bool:
     return timedelta(0) < left < timedelta(hours=24)
 
 
+def moved_applied(row: Row) -> bool:
+    """Маркер переноса есть и start_at == result_ref (проектор применил). Сравнение — моментов (aware)."""
+    if row.moved_ref is None:
+        return False
+    try:
+        parsed = datetime.fromisoformat(row.moved_ref)
+    except (ValueError, TypeError) as exc:
+        logger.warning("pause: moved — result_ref не разобран (%s)", type(exc).__name__)
+        return False
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        logger.warning("pause: moved — result_ref не разобран (%s)", "naive")
+        return False
+    return _aware(row.start_at) == parsed
+
+
 def labels_for(row: Row, n: int, decided: bool) -> list[str]:
-    """Метки по ТЕКУЩЕМУ статусу (Р7–Р9). decided — есть ключ pause_decide (нужен только для active)."""
+    """Метки по ТЕКУЩЕМУ статусу (Р7–Р9); MOVED — последней, для любого статуса (Р3)."""
+    labels = _status_labels(row, n, decided)
+    if moved_applied(row):
+        labels.append(MOVED)
+    return labels
+
+
+def _status_labels(row: Row, n: int, decided: bool) -> list[str]:
+    """Метки по ТЕКУЩЕМУ статусу. decided — есть ключ pause_decide (нужен только для active)."""
     if row.status == REQUESTED:
         return [REQUESTED] if row.open else []
     if row.status == ACTIVE:
@@ -180,6 +209,8 @@ def text_for_label(label: str, row: Row) -> str:
         return texts.PAUSE_CARD.format(who=who(row.short_no), first=f, last=la, days=n)
     if label == AUTO:
         return texts.PAUSE_AUTO_ALERT.format(who=who(row.short_no), first=f, last=la)
+    if label == MOVED:
+        return texts.PAUSE_MOVED_ALERT.format(who=who(row.short_no), first=f, last=la)
     if label == APPROVED_L:
         return texts.PAUSE_USER_APPROVED.format(first=f, last=la)
     if label == REJECTED_L:
