@@ -5,7 +5,7 @@ stop. Раз в PAUSE_WATCH_SECONDS: WATCH в своей транзакции; �
 Каждая метка — своя транзакция:
   1. KEY_TTL pause_note:{pid}:{pause_id}:{метка}; rowcount 0 → уже отправлено, пропуск.
   2. Отправка: requested — карточка Автору (WORK_GROUP_ID, тема ACCESS_ADMIN_TOPIC_ID) с кнопками
-     «pse:a:<id>» / «pse:r:<id>»; auto — алерт Автору туда же; остальное — участнику в личку.
+     «pse:a:<id>» / «pse:r:<id>»; auto — алерт Автору туда же; moved — алерт о переносе туда же, без кнопок; остальное — участнику в личку.
   3. Успех → COMMIT; TelegramForbiddenError / TelegramBadRequest → COMMIT + WARNING (повтор
      бесполезен); прочая ошибка отправки → ROLLBACK, повтор в следующем тике.
 auto — только для active и только если нет ключа pause_decide (KEY_EXISTS пусто).
@@ -39,7 +39,7 @@ async def _send(bot, config: BotConfig, label: str, row: pause.Row) -> None:
     if label == pause.REQUESTED:
         await bot.send_message(chat_id=config.work_group_id, message_thread_id=config.access_admin_topic_id,
                                text=text, reply_markup=pause.card_keyboard(row.id))
-    elif label == pause.AUTO:
+    elif label in (pause.AUTO, pause.MOVED):
         await bot.send_message(chat_id=config.work_group_id, message_thread_id=config.access_admin_topic_id,
                                text=text)
     else:
