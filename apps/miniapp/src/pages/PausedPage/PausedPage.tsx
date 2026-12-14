@@ -6,7 +6,7 @@
 // (business, stopped, conflict, нет очереди) разбирает координатор; экран только показывает вид.
 // Таймеров два: schedule координатора (серия старта) и включение кнопки «Повторить» после ошибки GET.
 // Таймер кнопки GET не делает; по нажатию — снова canRetry и ровно один coord.reread().
-// Три POST экран не вызывает: операции ставит координатор (request, cancel, resume).
+// Четыре POST экран не вызывает: операции ставит координатор (request, cancel, resume, reschedule).
 // Срок формы — runtime.setFormDays (переживает уход в /help); после принятой постановки — null.
 // «К экрану дня» → /day; что показать, решает DayGuard свежим GET. Тексты — заглушки [ШТАБ-тех].
 // скрытый исход (t5n-1f-b) → Navigate /menu replace; защита — сервер (V53).
@@ -40,6 +40,8 @@ export const PAUSED_PAGE_TEXT = {
   request: 'Взять паузу',
   cancel: 'Отменить паузу',
   resume: 'Выйти досрочно',
+  reschedule1: '[заглушка] Перенести на 1 день',
+  reschedule2: '[заглушка] Перенести на 2 дня',
   toDay: 'К экрану дня',
 } as const;
 
@@ -176,6 +178,11 @@ export function PausedPage() {
     if (coord !== null) void coord.resume(pauseId).catch(ignore);
   }, []);
 
+  const onReschedule = useCallback((pauseId: number, shiftDays: 1 | 2) => {
+    const coord = coordRef.current;
+    if (coord !== null) void coord.reschedule(pauseId, shiftDays).catch(ignore);
+  }, []);
+
   const toDay = useCallback(() => {
     void navigate('/day');
   }, [navigate]);
@@ -225,6 +232,16 @@ export function PausedPage() {
           <button type="button" disabled={busy} onClick={() => onCancel(pause.id)}>
             {PAUSED_PAGE_TEXT.cancel}
           </button>
+          {model.buttons.includes('reschedule') && (
+            <>
+              <button type="button" disabled={busy} onClick={() => onReschedule(pause.id, 1)}>
+                {PAUSED_PAGE_TEXT.reschedule1}
+              </button>
+              <button type="button" disabled={busy} onClick={() => onReschedule(pause.id, 2)}>
+                {PAUSED_PAGE_TEXT.reschedule2}
+              </button>
+            </>
+          )}
         </>
       )}
       {model.kind === 'active' && pause !== null && (
