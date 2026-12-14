@@ -1,5 +1,6 @@
 """Тесты пауз (bot-pause-1): local_dates, labels_for, разбор callback, decide, кнопки, тик. Без сети и Postgres."""
 import asyncio
+import logging
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
@@ -25,6 +26,10 @@ NOW = datetime(2026, 11, 19, 12, 0, tzinfo=UTC)
 # 20.11 00:00 МСК … 23.11 00:00 МСК → N = 3, последний день 22.11
 START = datetime(2026, 11, 19, 21, 0, tzinfo=UTC)
 END = datetime(2026, 11, 22, 21, 0, tzinfo=UTC)
+# перенос на +1 день (bot-pause-move-1); REF = START2 в UTC
+START2 = START + timedelta(days=1)
+END2 = END + timedelta(days=1)
+REF = "2026-11-20T21:00:00+00:00"
 
 
 def cfg(**kw) -> BotConfig:
@@ -34,8 +39,9 @@ def cfg(**kw) -> BotConfig:
     return BotConfig(**base)
 
 
-def row(status="requested", start=START, end=END, tz="Europe/Moscow", now=NOW, open_=True) -> pause.Row:
-    return pause.Row(PAUSE_ID, PID, status, start, end, TG_USER, SHORT, tz, now, open_)
+def row(status="requested", start=START, end=END, tz="Europe/Moscow", now=NOW, open_=True,
+        moved=None) -> pause.Row:
+    return pause.Row(PAUSE_ID, PID, status, start, end, TG_USER, SHORT, tz, now, open_, moved)
 
 
 # --- подделка соединения (по образцу test_revive) ---
@@ -356,10 +362,83 @@ def test_tick_active_decided_no_auto_alert():
     assert all(m["text"] != alert for m in bot.sent)
 
 
+# --- перенос паузы (bot-pause-move-1) ---
+
+def test_moved_applied_none():
+    assert pause.moved_applied(row("approved", open_=False)) is False
+
+
+def test_moved_applied_same_moment_utc():
+    assert pause.moved_applied(row("approved", start=START2, end=END2, open_=False, moved=REF)) is True
+
+
+def test_moved_applied_same_moment_other_offset():
+    msk = datetime(2026, 11, 21, 0, 0, tzinfo=timezone(timedelta(hours=3)))
+    assert pause.moved_applied(row("approved", start=msk, end=END2, open_=False, moved=REF)) is True
+
+
+def test_moved_applied_not_yet_applied():
+    assert pause.moved_applied(row("approved", start=START, end=END, open_=False, moved=REF)) is False
+
+
+@pytest.mark.parametrize(("ref", "reason"), [("2026-11-20T21:00:00", "naive"), ("not-a-date", "ValueError")])
+def test_moved_applied_bad_ref_warns(ref, reason, caplog):
+    r = row("approved", start=START2, end=END2, open_=False, moved=ref)
+    with caplog.at_level(logging.WARNING, logger="bot.pause"):
+        assert pause.moved_applied(r) is False
+    records = [x for x in caplog.records if x.name == "bot.pause" and x.levelno == logging.WARNING]
+    assert len(records) == 1
+    message = records[0].getMessage()
+    assert reason in message and str(PID) not in message and ref not in message
+
+
+def test_labels_for_moved_last_for_any_status():
+    def moved_row(status, **kw):
+        return row(status, start=START2, end=END2, open_=kw.pop("open_", False), moved=REF, **kw)
+
+    assert pause.labels_for(moved_row("requested", open_=True), 3, False) == ["requested", "moved"]
+    assert pause.labels_for(moved_row("approved"), 3, True) == ["approved", "moved"]
+    active = moved_row("active", now=START2 + timedelta(hours=1))
+    assert pause.labels_for(active, 3, False) == ["auto", "active", "moved"]
+    assert pause.labels_for(moved_row("cancelled"), 3, False) == ["cancelled", "moved"]
+    # маркер есть, проектор не применил (start_at старый) — без moved
+    pending = row("approved", open_=False, moved=REF)
+    assert pause.labels_for(pending, 3, True) == ["approved"]
+
+
+def test_tick_moved_sends_author_alert():
+    r = row("approved", start=START2, end=END2, open_=False, moved=REF)
+    conn = db(watch_rows=[r])
+    bot = FakeBot()
+    counts = _tick(conn, bot)
+    assert counts["sent"] == 2
+    assert conn.sqls() == [WATCH, KEY_TTL, KEY_TTL]
+    assert conn.params_of(KEY_TTL)[1] == (f"pause_note:{PID}:{PAUSE_ID}:moved", "pause_note", "moved")
+    assert len(bot.sent) == 2
+    alert = bot.sent[1]
+    assert alert["chat_id"] == GROUP and alert["message_thread_id"] == TOPIC
+    assert "reply_markup" not in alert
+    assert alert["text"] == texts.PAUSE_MOVED_ALERT.format(who="#004408", first="21.11", last="23.11")
+
+
+def test_tick_moved_key_exists_skips():
+    r = row("approved", start=START2, end=END2, open_=False, moved=REF)
+    conn = db(watch_rows=[r], key_rowcount=0)
+    bot = FakeBot()
+    counts = _tick(conn, bot)
+    assert counts["skip"] == 2 and bot.sent == []
+
+
+def test_watch_joins_reschedule_marker():
+    assert "LEFT JOIN idempotency_keys" in WATCH
+    assert "k.result_ref" in WATCH
+    assert "k.*" not in WATCH
+
+
 # --- тексты ---
 
 def test_all_pause_texts_are_stubs():
     names = [n for n in dir(texts) if n.startswith("PAUSE_")]
-    assert len(names) == 17
+    assert len(names) == 18
     for name in names:
         assert getattr(texts, name).startswith("[заглушка]"), name
