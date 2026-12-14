@@ -34,12 +34,12 @@ export const PAUSED_TEXT = {
 export const REFUSAL_TEXTS: Readonly<Record<string, string>> = {
   already_open: 'Пауза уже запрошена или идёт.',
   gap_24h: 'Паузу можно взять позже.',
-  stage_taken: 'Пауза на этом Этапе уже была.',
+  stage_taken: '[заглушка] Пауза на этом Этапе потрачена. Напишите в Помощь: Меню → Помощь',
   no_budget: 'Дней паузы в цикле не хватает.',
 };
 export const REFUSAL_FALLBACK_TEXT = 'Паузу сейчас взять нельзя.';
 
-export type PausedButton = 'request' | 'cancel' | 'resume';
+export type PausedButton = 'request' | 'cancel' | 'resume' | 'reschedule';
 
 export type PausedKind =
   | 'loading'
@@ -133,7 +133,7 @@ function isCancellable(status: string): boolean {
  * closed → текст коллизии, без кнопок (важнее скрытого исхода); данных нет → loading или error;
  * скрытый исход → hidden (t5n-1f-b): pause null и isPauseHidden → без кнопок, полос и текста;
  * pause null и can_request → request; pause null и !can_request → refused с текстом отказа;
- * status из PAUSE_STATUS_CANCELLABLE → cancel; status = PAUSE_STATUS_ACTIVE → resume, полосы и ETA;
+ * status из PAUSE_STATUS_CANCELLABLE → cancel (cancellable и can_reschedule === true → cancel и reschedule); status = PAUSE_STATUS_ACTIVE → resume, полосы и ETA;
  * другой status → без кнопок.
  */
 export function pausedView(snapshot: PauseView, nowMs: number): PausedViewModel {
@@ -160,7 +160,8 @@ export function pausedView(snapshot: PauseView, nowMs: number): PausedViewModel 
     return { kind: 'refused', buttons: [], bars, eta: null, message: snapshot.message ?? refusalText(data.refusal) };
   }
   if (isCancellable(p.status)) {
-    return { kind: 'cancellable', buttons: ['cancel'], bars, eta: null, message: snapshot.message };
+    const buttons: PausedButton[] = data.can_reschedule === true ? ['cancel', 'reschedule'] : ['cancel'];
+    return { kind: 'cancellable', buttons, bars, eta: null, message: snapshot.message };
   }
   if (p.status === PAUSE_STATUS_ACTIVE) {
     return {

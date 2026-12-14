@@ -7,7 +7,9 @@
 //   3 — readSeq: один координатор чтений; применяется только ответ последнего reread, прошлый
 //       запрос получает abort; финал серии сбрасывает только свой флаг polling.
 // Таймер — только deps.schedule (серия старта). Повторов GET после ошибки нет (это не POST-backoff).
-// Три POST здесь не вызываются: операции ставятся в очередь (pauseQueue.ts), отправляет pauseSend.ts.
+// Четыре POST здесь не вызываются: операции ставятся в очередь (pauseQueue.ts), отправляет pauseSend.ts.
+// reschedule (1b-2): аргументы есть только при can_reschedule === true и том же pause.id;
+// done с kind 'reschedule' даёт PAUSE_RESCHEDULE_DONE_TEXT (даты обновятся после проектора).
 // Бизнес-409 — сообщение и reread, без очистки (R-2026-11-21); коллизия — текст R339 и отправка закрыта.
 // В main модуль никто не вызывает (экран /paused и запуск — c3).
 
@@ -26,7 +28,10 @@ export const PAUSE_BUSINESS_TEXTS: Readonly<Record<string, string>> = {
   PAUSE_REFUSED: 'Паузу сейчас взять нельзя.',
   PAUSE_NOT_CANCELLABLE: 'Заявку уже нельзя отменить.',
   PAUSE_NOT_ACTIVE: 'Активной паузы нет.',
+  PAUSE_NOT_RESCHEDULABLE: '[заглушка] Паузу уже нельзя перенести.',
+  PAUSE_ALREADY_RESCHEDULED: '[заглушка] Паузу уже переносили.',
 };
+export const PAUSE_RESCHEDULE_DONE_TEXT = '[заглушка] Перенос принят. Новые даты появятся на экране чуть позже.';
 export const PAUSE_BUSINESS_FALLBACK_TEXT = 'Операция отклонена. Обновите экран.';
 
 /** Серия старта: 1 GET сразу + PAUSE_START_SERIES_REPEATS повторов через PAUSE_START_SERIES_STEP_MS. */
@@ -75,6 +80,7 @@ export interface PauseCoordinator {
   request(days: number): Promise<boolean>;
   cancel(pauseId: number): Promise<boolean>;
   resume(pauseId: number): Promise<boolean>;
+  reschedule(pauseId: number, shiftDays: 1 | 2): Promise<boolean>;
   onOutcome(event: PauseQueueOutcome): void;
   dispose(): void;
 }
@@ -217,12 +223,23 @@ export function createPauseCoordinator(deps: PauseCoordinatorDeps): PauseCoordin
     return startOp('resume', { pause_id: pauseId });
   }
 
+  function reschedule(pauseId: number, shiftDays: 1 | 2): Promise<boolean> {
+    const d = data;
+    const ok =
+      d !== null &&
+      d.can_reschedule === true &&
+      d.pause !== null &&
+      d.pause.id === pauseId &&
+      (shiftDays === 1 || shiftDays === 2);
+    return startOp('reschedule', ok ? { pause_id: pauseId, shift_days: shiftDays } : null);
+  }
+
   function onOutcome(event: PauseQueueOutcome): void {
     if (disposed) return;
     switch (event.type) {
       case 'done':
         busy = false;
-        message = null;
+        message = event.kind === 'reschedule' ? PAUSE_RESCHEDULE_DONE_TEXT : null;
         emit();
         void reread();
         return;
@@ -265,5 +282,5 @@ export function createPauseCoordinator(deps: PauseCoordinatorDeps): PauseCoordin
     disposed = true;
   }
 
-  return { reread, request, cancel, resume, onOutcome, dispose };
+  return { reread, request, cancel, resume, reschedule, onOutcome, dispose };
 }

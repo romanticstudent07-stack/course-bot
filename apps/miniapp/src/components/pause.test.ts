@@ -4,8 +4,10 @@ import { describe, expect, it } from 'vitest';
 
 import { ApiError, type PauseOut, type PauseStatus } from '../api/client.ts';
 import {
+  PAUSE_BUSINESS_TEXTS,
   PAUSE_CONFLICT_TEXT,
   PAUSE_REOPEN_TEXT,
+  PAUSE_RESCHEDULE_DONE_TEXT,
   PAUSE_START_SERIES_STEP_MS,
   createPauseCoordinator,
   type PauseView,
@@ -360,5 +362,51 @@ describe('pause coordinator', () => {
     await h.answer(status({ pause: pause({ status: 'active' }) }));
     expect(h.last().loading).toBe(false);
     expect(h.last().polling).toBe(false);
+  });
+});
+
+describe('pause coordinator: reschedule (pause-move-1b-2)', () => {
+  const future = () => pause({ status: 'requested', start_at: new Date(T0 + 86_400_000).toISOString() });
+
+  it('can_reschedule true и тот же pause.id → enqueue reschedule и tick', async () => {
+    const h = harness();
+    void h.c.reread();
+    await h.answer(status({ pause: future(), can_request: false, refusal: 'already_open', can_reschedule: true }));
+    expect(await h.c.reschedule(5, 2)).toBe(true);
+    expect(h.enq).toEqual([['reschedule', { pause_id: 5, shift_days: 2 }]]);
+    expect(h.q.tick).toBe(1);
+  });
+
+  it('нет данных, can_reschedule false или нет поля, другой pause_id → false, enqueue нет', async () => {
+    const h = harness();
+    expect(await h.c.reschedule(5, 1)).toBe(false);
+    for (const over of [{ can_reschedule: false }, {}] as Partial<PauseStatus>[]) {
+      void h.c.reread();
+      await h.answer(status({ pause: future(), can_request: false, refusal: 'already_open', ...over }));
+      expect(await h.c.reschedule(5, 1)).toBe(false);
+    }
+    void h.c.reread();
+    await h.answer(status({ pause: future(), can_request: false, refusal: 'already_open', can_reschedule: true }));
+    expect(await h.c.reschedule(6, 1)).toBe(false);
+    expect(h.enq).toEqual([]);
+  });
+
+  it('исход done: reschedule → PAUSE_RESCHEDULE_DONE_TEXT, cancel → null', async () => {
+    const h = harness();
+    void h.c.reread();
+    await h.answer(status());
+    h.c.onOutcome({ type: 'done', kind: 'reschedule', result: { status: 'accepted' } });
+    expect(h.last().message).toBe(PAUSE_RESCHEDULE_DONE_TEXT);
+    h.c.onOutcome({ type: 'done', kind: 'cancel', result: { status: 'accepted' } });
+    expect(h.last().message).toBeNull();
+  });
+
+  it('business PAUSE_ALREADY_RESCHEDULED → свой текст', async () => {
+    const h = harness();
+    void h.c.reread();
+    await h.answer(status());
+    h.c.onOutcome({ type: 'business', code: 'PAUSE_ALREADY_RESCHEDULED' });
+    expect(h.last().message).toBe(PAUSE_BUSINESS_TEXTS.PAUSE_ALREADY_RESCHEDULED);
+    expect(h.last().message).toBe('[заглушка] Паузу уже переносили.');
   });
 });

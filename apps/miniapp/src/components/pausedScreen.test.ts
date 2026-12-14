@@ -281,7 +281,7 @@ describe('исходники: таймеры', () => {
   });
 
   it('PausedPage.tsx: три POST и повторный вход очереди напрямую не вызываются (П2, §11)', () => {
-    for (const banned of ['postPauseRequest', 'postPauseCancel', 'postPauseResume', 'resumeAuth']) {
+    for (const banned of ['postPauseRequest', 'postPauseCancel', 'postPauseResume', 'postPauseReschedule', 'resumeAuth']) {
       expect(page.includes(banned), banned).toBe(false);
     }
   });
@@ -350,5 +350,30 @@ describe('pausedView: скрытый исход и тексты (t5n-1f-b)', () 
 
   it('PausedPage.tsx: скрытый исход → Navigate на /menu с replace', () => {
     expect(source('../pages/PausedPage/PausedPage.tsx')).toContain('Navigate to="/menu" replace');
+  });
+});
+
+describe('pausedView: перенос и stage_taken (pause-move-1b-2)', () => {
+  it('requested с can_reschedule true → cancel и reschedule; active с can_reschedule true → resume', () => {
+    const req = pauseStatus({
+      can_request: false,
+      refusal: 'already_open',
+      can_reschedule: true,
+      pause: pauseOut('requested', NOW + DAY, NOW + 4 * DAY),
+    });
+    expect(pausedView(snap(req), NOW).buttons).toEqual(['cancel', 'reschedule']);
+    const act = pauseStatus({
+      can_request: false,
+      refusal: 'already_open',
+      can_reschedule: true,
+      pause: pauseOut('active', NOW - DAY, NOW + DAY),
+    });
+    expect(pausedView(snap(act), NOW).buttons).toEqual(['resume']);
+  });
+
+  it('stage_taken → текст «пауза потрачена» со ссылкой на Меню → Помощь', () => {
+    const v = pausedView(snap(pauseStatus({ can_request: false, refusal: 'stage_taken' })), NOW);
+    expect(v.kind).toBe('refused');
+    expect(v.message).toBe('[заглушка] Пауза на этом Этапе потрачена. Напишите в Помощь: Меню → Помощь');
   });
 });
