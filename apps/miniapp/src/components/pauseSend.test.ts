@@ -17,6 +17,7 @@ vi.mock('../api/client.ts', async (importOriginal) => {
     postPauseRequest: vi.fn(async () => ({ pause: { id: 1 } })),
     postPauseCancel: vi.fn(async () => ({ status: 'accepted' })),
     postPauseResume: vi.fn(async () => ({ status: 'accepted' })),
+    postPauseReschedule: vi.fn(async () => ({ status: 'accepted' })),
     readTgUserId: vi.fn(() => null),
   };
 });
@@ -40,6 +41,11 @@ describe('pauseSend', () => {
     expect(vi.mocked(client.postPauseResume).mock.calls).toEqual([[{ pause_id: 8 }, 'op-s']]);
   });
 
+  it('reschedule → postPauseReschedule с opId и args слота', async () => {
+    await sendPauseOp(slot('reschedule', { pause_id: 9, shift_days: 2 }, 'op-m'));
+    expect(vi.mocked(client.postPauseReschedule).mock.calls).toEqual([[{ pause_id: 9, shift_days: 2 }, 'op-m']]);
+  });
+
   it('по исходнику: postPause* есть только в client.ts и pauseSend.ts', () => {
     const src = fileURLToPath(new URL('..', import.meta.url));
     const files: string[] = [];
@@ -52,7 +58,7 @@ describe('pauseSend', () => {
     };
     walk(src);
     const found = files
-      .filter((p) => /postPause(Request|Cancel|Resume)/.test(readFileSync(p, 'utf8')))
+      .filter((p) => /postPause(Request|Cancel|Resume|Reschedule)/.test(readFileSync(p, 'utf8')))
       .map((p) => relative(src, p).split('\\').join('/'))
       .sort();
     expect(found).toEqual(['api/client.ts', 'components/pauseSend.ts']);

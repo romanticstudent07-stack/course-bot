@@ -195,7 +195,14 @@ describe('pauseQueue', () => {
     expect(h.sent).toHaveLength(1);
   });
 
-  it.each(['PAUSE_ALREADY_OPEN', 'PAUSE_REFUSED', 'PAUSE_NOT_CANCELLABLE', 'PAUSE_NOT_ACTIVE'])(
+  it.each([
+    'PAUSE_ALREADY_OPEN',
+    'PAUSE_REFUSED',
+    'PAUSE_NOT_CANCELLABLE',
+    'PAUSE_NOT_ACTIVE',
+    'PAUSE_NOT_RESCHEDULABLE',
+    'PAUSE_ALREADY_RESCHEDULED',
+  ])(
     'бизнес-409 %s → слот очищен, wipeAll не вызван',
     async (code) => {
       const h = harness();

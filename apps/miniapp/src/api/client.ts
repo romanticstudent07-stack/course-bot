@@ -735,7 +735,7 @@ export const postSupportQuestion = (body: SupportQuestionBody, clientOpId: strin
 // ---- Паузы (api-pause-2; карточка miniapp-pause-c1 §7.1, Р-6а / R-2026-11-21) ----
 // Типы — буква в букву по моделям apps/api/app/routers/pause.py (PauseOut, PauseStatusOut,
 // PauseRequestOut, AcceptedOut). datetime — строка ISO 8601, date — строка YYYY-MM-DD.
-// Три POST вызывает только отправитель очереди components/pauseSend.ts.
+// Четыре POST (request, cancel, resume, reschedule) вызывает только отправитель очереди components/pauseSend.ts.
 
 export interface PauseOut {
   id: number;
@@ -754,6 +754,9 @@ export interface PauseStatus {
   refusal: string | null;
   /** Местная дата начала паузы YYYY-MM-DD; приходит всегда, и при can_request = false. */
   start_date: string;
+  /** Перенос паузы возможен (pause-move-1a1). Контракт держит поле обязательным (contract :395);
+   *  клиент читает терпимо: нет поля = false, чтобы не зависеть от порядка выката. */
+  can_reschedule?: boolean;
 }
 
 export interface PauseRequestBody {
@@ -765,6 +768,12 @@ export interface PauseRequestBody {
 
 export interface PauseTargetBody {
   pause_id: number;
+}
+
+export interface PauseRescheduleBody {
+  pause_id: number;
+  /** 1 или 2 (В1 = А). */
+  shift_days: 1 | 2;
 }
 
 export interface PauseRequestOut {
@@ -802,3 +811,11 @@ export const postPauseCancel = (body: PauseTargetBody, clientOpId: string) =>
  */
 export const postPauseResume = (body: PauseTargetBody, clientOpId: string) =>
   apiRequest<PauseAcceptedOut>('/miniapp/v1/pause/resume', { method: 'POST', body, clientOpId });
+
+/**
+ * Перенос не начавшейся паузы на +1 или +2 дня → 202 {"status":"accepted"}.
+ * Ошибки: 404 PARTICIPANT_NOT_FOUND; 409 PAUSE_NOT_RESCHEDULABLE / PAUSE_ALREADY_RESCHEDULED /
+ * IDEMPOTENCY_CONFLICT; 422 VALIDATION_ERROR; 401, 429 + Retry-After, 503.
+ */
+export const postPauseReschedule = (body: PauseRescheduleBody, clientOpId: string) =>
+  apiRequest<PauseAcceptedOut>('/miniapp/v1/pause/reschedule', { method: 'POST', body, clientOpId });

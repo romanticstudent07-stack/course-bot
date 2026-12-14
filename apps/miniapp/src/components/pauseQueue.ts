@@ -20,7 +20,14 @@ export const PAUSE_BACKOFF_MAX_MS = 60_000;
 /** И4 R339 conflict_ux.on_server_409.show_error — дословно. */
 export const PAUSE_CONFLICT_TEXT = 'локальные данные повреждены; переоткройте Mini App';
 
-const BUSINESS_409 = new Set(['PAUSE_ALREADY_OPEN', 'PAUSE_REFUSED', 'PAUSE_NOT_CANCELLABLE', 'PAUSE_NOT_ACTIVE']);
+const BUSINESS_409 = new Set([
+  'PAUSE_ALREADY_OPEN',
+  'PAUSE_REFUSED',
+  'PAUSE_NOT_CANCELLABLE',
+  'PAUSE_NOT_ACTIVE',
+  'PAUSE_NOT_RESCHEDULABLE',
+  'PAUSE_ALREADY_RESCHEDULED',
+]);
 
 export type PauseQueueOutcome =
   | { type: 'done'; kind: PauseOpKind; result: unknown }

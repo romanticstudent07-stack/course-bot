@@ -4,6 +4,7 @@
 // claimOwner (miniapp-pause-c2): ключа 'owner' нет → записать, 'same'; равен → 'same'; другой → 'changed'
 //   без перезаписи; ошибка хранилища → 'unavailable'. wipeAll стирает и ключ 'owner'.
 // write → true только после завершения транзакции; ошибка или слот не по формату → false.
+// reschedule (pause-move-1b-1): args {pause_id, shift_days 1|2}; формат слота и PAUSE_DB_VERSION те же.
 // В слоте только kind, неизменные аргументы, opId, владелец и расписание (R-2026-11-21):
 //   без токенов, данных запуска Telegram, ответов сервера и снимка экрана.
 // Слот битый, старше 24 ч или из будущего дальше 60 с — удалить при чтении (I4 R380).
@@ -12,8 +13,11 @@
 // Ошибки хранилища глотаются, в лог не пишутся. Нет IndexedDB → хранилище в памяти, как в drafts.ts.
 // В main модуль ничего не вызывает (подключение — miniapp-pause-b2).
 
-export type PauseOpKind = 'request' | 'cancel' | 'resume';
-export type PauseOpArgs = { days: number; start_date: string } | { pause_id: number };
+export type PauseOpKind = 'request' | 'cancel' | 'resume' | 'reschedule';
+export type PauseOpArgs =
+  | { days: number; start_date: string }
+  | { pause_id: number }
+  | { pause_id: number; shift_days: 1 | 2 };
 export type PausePhase = 'queued' | 'uncertain' | 'stopped';
 
 export interface PauseSlot {
@@ -48,7 +52,7 @@ const STORE_NAME = 'slots';
 const WIPE_KEY = 'wipe-pending';
 const OWNER_KEY = 'owner';
 
-const KINDS: readonly PauseOpKind[] = ['request', 'cancel', 'resume'];
+const KINDS: readonly PauseOpKind[] = ['request', 'cancel', 'resume', 'reschedule'];
 const PHASES: readonly PausePhase[] = ['queued', 'uncertain', 'stopped'];
 
 function slotKey(ownerId: string): string {
@@ -65,6 +69,16 @@ function parseArgs(kind: PauseOpKind, raw: unknown): PauseOpArgs | null {
   if (kind === 'request') {
     if (typeof a.days === 'number' && Number.isSafeInteger(a.days) && typeof a.start_date === 'string') {
       return { days: a.days, start_date: a.start_date };
+    }
+    return null;
+  }
+  if (kind === 'reschedule') {
+    if (
+      typeof a.pause_id === 'number' &&
+      Number.isSafeInteger(a.pause_id) &&
+      (a.shift_days === 1 || a.shift_days === 2)
+    ) {
+      return { pause_id: a.pause_id, shift_days: a.shift_days };
     }
     return null;
   }

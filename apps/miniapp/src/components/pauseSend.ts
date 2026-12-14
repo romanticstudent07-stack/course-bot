@@ -1,5 +1,5 @@
 // apps/miniapp/src/components/pauseSend.ts — отправитель очереди пауз (miniapp-pause-c1, T5-C1).
-// Единственное место вызова трёх POST /pause/* (t5-bc §5): request, cancel, resume.
+// Единственное место вызова четырёх POST /pause/* (t5-bc §5): request, cancel, resume, reschedule.
 // args и opId слота уходят как есть; ошибку не ловим — её разбирает воркер pauseQueue.ts (B2).
 // buildPauseQueueDeps собирает зависимости для createPauseQueue; запуск воркера — C2/C3.
 // В main модуль никто не вызывает.
@@ -8,9 +8,11 @@ import {
   newClientOpId,
   postPauseCancel,
   postPauseRequest,
+  postPauseReschedule,
   postPauseResume,
   readTgUserId,
   type PauseRequestBody,
+  type PauseRescheduleBody,
   type PauseTargetBody,
 } from '../api/client.ts';
 import type { PauseLockManager, PauseQueueDeps, PauseQueueOutcome } from './pauseQueue.ts';
@@ -25,6 +27,8 @@ export function sendPauseOp(slot: PauseSlot): Promise<unknown> {
       return postPauseCancel(slot.args as PauseTargetBody, slot.opId);
     case 'resume':
       return postPauseResume(slot.args as PauseTargetBody, slot.opId);
+    case 'reschedule':
+      return postPauseReschedule(slot.args as PauseRescheduleBody, slot.opId);
   }
 }
 

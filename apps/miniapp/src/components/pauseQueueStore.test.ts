@@ -243,3 +243,32 @@ describe('pauseQueueStore: idb = null → память', () => {
     expect(store.sendClosed()).toBe(false);
   });
 });
+
+describe('pauseQueueStore: reschedule (pause-move-1b-1)', () => {
+  it('shift_days 1 и 2 → слот записан и прочитан, лишние поля отброшены', async () => {
+    const store = createPauseQueueStore(null);
+    for (const shift_days of [1, 2] as const) {
+      const s = slot('A1', { kind: 'reschedule', args: { pause_id: 7, shift_days } });
+      expect(await store.write({ ...s, args: { ...s.args, extra: 1 } } as unknown as PauseSlot)).toBe(true);
+      expect(await store.read('A1', NOW)).toEqual(s);
+    }
+  });
+
+  it('битые аргументы reschedule → write false, слота нет', async () => {
+    const store = createPauseQueueStore(null);
+    const bad: unknown[] = [
+      { pause_id: 7, shift_days: 0 },
+      { pause_id: 7, shift_days: 3 },
+      { pause_id: 7, shift_days: '1' },
+      { pause_id: 7, shift_days: 1.5 },
+      { pause_id: 1.5, shift_days: 1 },
+      { pause_id: Number.MAX_SAFE_INTEGER + 1, shift_days: 1 },
+      { pause_id: 7 },
+    ];
+    for (const args of bad) {
+      const raw = { ...slot('A1'), kind: 'reschedule', args } as unknown as PauseSlot;
+      expect(await store.write(raw), JSON.stringify(args)).toBe(false);
+    }
+    expect(await store.read('A1', NOW)).toBeNull();
+  });
+});
