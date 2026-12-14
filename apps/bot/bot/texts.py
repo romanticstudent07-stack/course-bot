@@ -293,6 +293,8 @@ PAUSE_GONE = "[заглушка] Заявка не найдена."
 PAUSE_TRY_LATER = "[заглушка] Не удалось, попробуйте позже."
 # bot.pause_auto_alert — {who}, {first}, {last}
 PAUSE_AUTO_ALERT = "[заглушка] Пауза {who} началась без решения Автора: с {first} по {last}."
+# bot.pause_moved_alert — {who}, {first}, {last}
+PAUSE_MOVED_ALERT = "[заглушка] Пауза {who} перенесена: с {first} по {last}."
 # bot.pause_user_approved — {first}, {last}
 PAUSE_USER_APPROVED = "[заглушка] Пауза одобрена: с {first} по {last}."
 # bot.pause_user_rejected
