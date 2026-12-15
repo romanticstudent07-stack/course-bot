@@ -76,3 +76,15 @@ def test_record_check_violation_returns_false(db_engine):
     pid = uuid.uuid4()
     assert _record(db_engine, pid, op="x" * 65) is False
     assert _count(db_engine, pid) == 0
+
+
+def test_record_check_violation_logs_class_only(db_engine, caplog):
+    caplog.set_level(logging.ERROR, logger="app.security_events")
+    pid = uuid.uuid4()
+    op = "y" * 65
+    assert _record(db_engine, pid, op=op) is False
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert "security_event_write_failed (IntegrityError)" in errors
+    assert str(pid) not in caplog.text
+    assert "pause_start" not in caplog.text
+    assert op not in caplog.text
