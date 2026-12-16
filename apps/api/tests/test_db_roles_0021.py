@@ -249,6 +249,44 @@ def test_bot_select_budgets_denied_0021(bot_engine):
     _assert_denied(bot_engine, "SELECT pid FROM pause_budgets")
 
 
+# 4б. Долг #258: INSERT app_bot только в key, kind, result_ref (0018) и ttl (0021).
+def test_bot_keys_insert_other_columns_denied_0021(migrated_db, bot_engine):
+    granted = ("key", "kind", "result_ref", "ttl")
+    engine = create_engine(migrated_db)
+    try:
+        with engine.connect() as conn:
+            cols = (
+                conn.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema = current_schema() "
+                        "AND table_name = 'idempotency_keys' ORDER BY ordinal_position"
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for c in granted:
+                assert c in cols, c
+                ok = conn.execute(text(f"SELECT {_col('idempotency_keys', c, 'INSERT')}"))
+                assert ok.scalar_one() is True, c
+            other = [c for c in cols if c not in granted]
+            assert other
+            for c in other:
+                ok = conn.execute(text(f"SELECT {_col('idempotency_keys', c, 'INSERT')}"))
+                assert ok.scalar_one() is False, c
+            whole = conn.execute(text(f"SELECT {_table('idempotency_keys', 'INSERT')}"))
+            assert whole.scalar_one() is False
+    finally:
+        engine.dispose()
+    for c in other:
+        _assert_denied(
+            bot_engine,
+            f"INSERT INTO idempotency_keys (key, kind, result_ref, {c}) "
+            "VALUES ('t-0021-deny', 'test', 'x', DEFAULT)",
+        )
+
+
 # 5. ПОСЛЕДНИМ: downgrade до 0020 — права 0021 сняты, права 0018 и 0020 целы.
 def test_downgrade_0021(migrated_db):
     from alembic import command
@@ -272,6 +310,31 @@ def test_downgrade_0021(migrated_db):
         command.upgrade(cfg, "head")
         with engine.connect() as conn:
             assert conn.execute(pauses_status).scalar_one() is True
+    finally:
+        command.upgrade(cfg, "head")
+        engine.dispose()
+
+
+# 6. После теста 5: долг #258 п.3 — downgrade 0021 не снимает права 0018 на idempotency_keys.
+def test_downgrade_0021_keeps_keys_0018(migrated_db):
+    from alembic import command
+
+    cfg = _alembic_config()
+    keys_ttl = text(f"SELECT {_col('idempotency_keys', 'ttl', 'INSERT')}")
+    checks = (
+        ("kind", "INSERT"),
+        ("result_ref", "INSERT"),
+        ("key", "SELECT"),
+        ("result_ref", "SELECT"),
+    )
+    engine = create_engine(migrated_db)
+    try:
+        command.downgrade(cfg, "0020_bot_events_select")
+        with engine.connect() as conn:
+            assert conn.execute(keys_ttl).scalar_one() is False  # 0021 снята
+            for column, verb in checks:
+                q = text(f"SELECT {_col('idempotency_keys', column, verb)}")
+                assert conn.execute(q).scalar_one() is True, (column, verb)
     finally:
         command.upgrade(cfg, "head")
         engine.dispose()
