@@ -129,3 +129,12 @@ def test_no_init_data_without_body_is_401(api_client, path):
     r = api_client.post(PREFIX + path)
     assert r.status_code == 401, r.text
     assert r.json()["code"] == "TG_INIT_MISSING"
+
+
+@pytest.mark.parametrize("path", ["/pause/cancel", "/pause/resume"])
+def test_target_pause_id_zero_is_422(api_client, path):
+    # a4: pause_id=0 → 422 (PauseTargetIn: Field(ge=1))
+    headers = {INIT_DATA_HEADER: _init(8806), "X-Client-Op-Id": str(uuid.uuid4())}
+    r = api_client.post(PREFIX + path, json={"pause_id": 0}, headers=headers)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "VALIDATION_ERROR"
