@@ -558,6 +558,108 @@ def test_audit_after_rollback(client, db_engine, monkeypatch):
     assert idx > 0 and calls[idx - 1] == "rollback"
 
 
+def test_request_key_null_hash_409(client, db_engine):
+    # A2: коллизия при params_hash NULL
+    pid = _participant(client, db_engine, 8866)
+    op = str(uuid.uuid4())
+    _key(db_engine, day_keys.key_pause_request(pid, op), day_keys.KIND_PAUSE_REQUEST)
+    r = _request(client, 8866, op=op)
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    assert _security_events(db_engine, pid) == [("client_op_id_conflict", "pause_request", op)]
+    assert _rows(db_engine, pid) == []
+
+
+def test_request_conflict_log_no_pid_op_date(client, db_engine, caplog):
+    # A2: лог ветки IDEMPOTENCY_CONFLICT без pid, op, start_date
+    pid = _participant(client, db_engine, 8867)
+    op = str(uuid.uuid4())
+    assert _request(client, 8867, op=op).status_code == 201
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    assert _request(client, 8867, op=op, start_date="2026-11-22").status_code == 409
+    records = [x.getMessage() for x in caplog.records if x.name == LOGGER]
+    assert "pause/request: tg_user_id=8867 status=IDEMPOTENCY_CONFLICT audit=ok" in records
+    joined = "\n".join(records)
+    for word in (str(pid), op, "2026-11-21", "2026-11-22", TZ):
+        assert word not in joined
+
+
+VLAT = "Asia/Vladivostok"  # UTC+10 без летнего времени: 14:00 UTC = 00:00 местных
+
+
+@pytest.mark.parametrize(
+    ("user_id", "now", "expected", "other"),
+    [
+        (8868, datetime(2026, 11, 20, 13, 59, tzinfo=timezone.utc), "2026-11-21", "2026-11-22"),
+        (8869, datetime(2026, 11, 20, 14, 1, tzinfo=timezone.utc), "2026-11-22", "2026-11-21"),
+    ],
+    ids=["before_local_midnight", "after_local_midnight"],
+)
+def test_request_start_date_zone_boundary(client, db_engine, user_id, now, expected, other):
+    # A2: start_date на границе поясов — по поясу участника (по МСК оба дали бы 21.11)
+    from main import app
+
+    pid = _participant(client, db_engine, user_id)
+    sql = text("UPDATE participant_state SET tz = :tz WHERE pid = :p")
+    with db_engine.begin() as conn:
+        conn.execute(sql, {"tz": VLAT, "p": pid})
+    app.dependency_overrides[pause.get_now] = lambda: now
+    assert _get(client, user_id).json()["start_date"] == expected
+    _refused(_request(client, user_id, start_date=other), "start_date_passed")
+    r = _request(client, user_id, start_date=expected)
+    assert r.status_code == 201, r.text
+    start = datetime.fromisoformat(r.json()["pause"]["start_at"]).astimezone(ZoneInfo(VLAT))
+    assert (start.date().isoformat(), start.hour) == (expected, 0)
+
+
+def test_request_start_date_tz_none(client, db_engine):
+    # A2: start_date при tz None — строки participant_state нет; дата GET = дата POST
+    pid = _pid(client, 8870)
+    got = _get(client, 8870)
+    assert got.status_code == 200, got.text
+    local = datetime.fromisoformat(got.json()["start_date"]).date()
+    later = (local + timedelta(days=1)).isoformat()
+    _refused(_request(client, 8870, start_date=later), "start_date_passed")
+    _refused(_request(client, 8870, start_date=local.isoformat()), "state")  # шаг 4 пройден
+    assert _rows(db_engine, pid) == []
+
+
+def test_request_step6_same_op_race_is_repeat(client, db_engine, monkeypatch):
+    # A2: гонка шага 6, тот же op: шаг 2 «не видит» строку, INSERT пуст → 201 repeat
+    _participant(client, db_engine, 8871)
+    op = str(uuid.uuid4())
+    first = _request(client, 8871, op=op)
+    assert first.status_code == 201, first.text
+    calls: list[str] = []
+    original = pause._repeat
+
+    def repeat(session, pid_, op_, h):
+        calls.append("repeat")
+        return None if len(calls) == 1 else original(session, pid_, op_, h)
+
+    no_rows = text("SELECT id FROM participant_pauses WHERE pid = :pid AND false")
+    monkeypatch.setattr(pause, "_repeat", repeat)
+    monkeypatch.setattr(pause, "_OPEN_SQL", no_rows)
+    r = _request(client, 8871, op=op)
+    assert r.status_code == 201, r.text
+    assert r.json()["pause"]["id"] == first.json()["pause"]["id"]
+    assert calls == ["repeat", "repeat"]
+
+
+def test_request_step6_open_index_race_is_409(client, db_engine, monkeypatch):
+    # A2: гонка шага 6, другой op: шаг 3 «не видит» заявку → индекс → 409
+    pid = _participant(client, db_engine, 8872)
+    assert _request(client, 8872).status_code == 201
+    no_rows = text("SELECT id FROM participant_pauses WHERE pid = :pid AND false")
+    monkeypatch.setattr(pause, "_OPEN_SQL", no_rows)
+    op = str(uuid.uuid4())
+    r = _request(client, 8872, op=op)
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "PAUSE_ALREADY_OPEN"
+    assert not _key_exists(db_engine, day_keys.key_pause_request(pid, op))
+    assert _security_events(db_engine, pid) == []
+
+
 # ============================ pause-api-a4: цель pause_id и X-Client-Op-Id ============================
 
 
