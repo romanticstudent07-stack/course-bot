@@ -58,12 +58,19 @@ PRIVILEGE_CHECKS_0022: tuple[tuple[str, str, bool], ...] = (
     ),
     ("audit-select", _table("audit_reader", "SELECT"), True),
     ("audit-insert", _any("audit_reader", "INSERT"), False),
+    ("audit-update", _any("audit_reader", "UPDATE"), False),
+    ("audit-delete", _table("audit_reader", "DELETE"), False),
+    ("audit-truncate", _table("audit_reader", "TRUNCATE"), False),
     *(
         (f"{r}-{v.lower()}", _any(r, v), False)
         for r in ("app_bot", "app_projector")
         for v in ("SELECT", "INSERT", "UPDATE")
     ),
-    *((f"{r}-delete", _table(r, "DELETE"), False) for r in ("app_bot", "app_projector")),
+    *(
+        (f"{r}-{v.lower()}", _table(r, v), False)
+        for r in ("app_bot", "app_projector")
+        for v in ("DELETE", "TRUNCATE")
+    ),
     ("public-select", _table("public", "SELECT"), False),
 )
 
@@ -81,6 +88,8 @@ BAD_VALUES: tuple[tuple[str, str, object], ...] = (
     ("event-type-other", "event_type", "other"),
     ("op-kind-null", "op_kind", None),
     ("op-kind-empty", "op_kind", ""),
+    ("op-kind-65", "op_kind", "x" * 65),
+    ("pid-null", "pid", None),
     ("op-null", "client_op_id", None),
     ("op-empty", "client_op_id", ""),
     ("op-65", "client_op_id", "x" * 65),
@@ -162,6 +171,14 @@ def test_checks_0022(db_engine, name, field, value):
     with pytest.raises(IntegrityError):
         with db_engine.begin() as conn:
             conn.execute(OWNER_INSERT, params)
+
+
+def test_bounds_64_accepted_0022(db_engine):
+    pid = uuid.uuid4()
+    params = {**GOOD, "pid": pid, "op_kind": "k" * 64, "client_op_id": "o" * 64}
+    with db_engine.begin() as conn:
+        conn.execute(OWNER_INSERT, params)
+    assert _count(db_engine, pid) == 1
 
 
 # 5. ПОСЛЕДНИМ: downgrade до 0021 — таблицы нет; в finally head.
