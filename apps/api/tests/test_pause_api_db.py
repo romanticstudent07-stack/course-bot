@@ -759,6 +759,109 @@ def test_target_audit_after_rollback(client, db_engine, monkeypatch):
     assert idx > 0 and calls[idx - 1] == "rollback"
 
 
+_A4_CALL = {"cancel": _cancel, "resume": _resume}
+
+
+def _a4_target(client, engine, user_id: int, action: str) -> tuple[uuid.UUID, int]:
+    pid = _participant(client, engine, user_id)
+    if action == "cancel":
+        return pid, _request(client, user_id).json()["pause"]["id"]
+    return pid, _pause_row(engine, pid, "active", NOW - timedelta(hours=9))
+
+
+@pytest.mark.parametrize(("user_id", "action"), [(8874, "cancel"), (8875, "resume")])
+def test_target_op_key_null_hash_409(client, db_engine, user_id, action):
+    # a4: ключ pause_op с NULL params_hash → 409, op_kind pause_cancel / pause_resume
+    pid, pause_id = _a4_target(client, db_engine, user_id, action)
+    op = str(uuid.uuid4())
+    _key(db_engine, day_keys.key_pause_op(pid, op), day_keys.KIND_PAUSE_OP)
+    r = _A4_CALL[action](client, user_id, pause_id, op=op)
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    assert _security_events(db_engine, pid) == [("client_op_id_conflict", f"pause_{action}", op)]
+
+
+@pytest.mark.parametrize(("user_id", "action"), [(8876, "cancel"), (8877, "resume")])
+def test_target_audit_failed_still_409(client, db_engine, monkeypatch, user_id, action):
+    # a4: record_security_event=False → всё равно 409
+    pid, pause_id = _a4_target(client, db_engine, user_id, action)
+    op = str(uuid.uuid4())
+    assert _A4_CALL[action](client, user_id, pause_id, op=op).status_code == 202
+    monkeypatch.setattr(pause, "record_security_event", lambda *a, **k: False)
+    r = _A4_CALL[action](client, user_id, pause_id + 1, op=op)
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    assert _security_events(db_engine, pid) == []
+
+
+@pytest.mark.parametrize(
+    ("user_id", "action", "saved", "word"),
+    [(8878, "cancel", True, "ok"), (8879, "resume", False, "failed")],
+)
+def test_target_conflict_log_audit(
+    client, db_engine, monkeypatch, caplog, user_id, action, saved, word
+):
+    # a4: строка лога audit= при коллизии; pid, op и pause_id в логе нет
+    pid, pause_id = _a4_target(client, db_engine, user_id, action)
+    op = str(uuid.uuid4())
+    assert _A4_CALL[action](client, user_id, pause_id, op=op).status_code == 202
+    monkeypatch.setattr(pause, "record_security_event", lambda *a, **k: saved)
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    assert _A4_CALL[action](client, user_id, pause_id + 1, op=op).status_code == 409
+    line = f"pause/{action}: tg_user_id={user_id} status=IDEMPOTENCY_CONFLICT audit={word}"
+    records = [x.getMessage() for x in caplog.records if x.name == LOGGER]
+    assert line in records
+    joined = "\n".join(records)
+    for word_ in (str(pid), op, "pause_id="):
+        assert word_ not in joined
+
+
+@pytest.mark.parametrize(
+    ("user_id", "action", "first"), [(8880, "cancel", "resume"), (8881, "resume", "cancel")]
+)
+def test_target_conflict_no_marker(client, db_engine, user_id, action, first):
+    # a4: после 409 коллизии нет маркера pause_cancel / pause_resume
+    pid = _participant(client, db_engine, user_id)
+    ids = {
+        "cancel": _request(client, user_id).json()["pause"]["id"],
+        "resume": _pause_row(db_engine, pid, "active", NOW - timedelta(hours=9)),
+    }
+    op = str(uuid.uuid4())
+    assert _A4_CALL[first](client, user_id, ids[first], op=op).status_code == 202
+    r = _A4_CALL[action](client, user_id, ids[action], op=op)
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    marker = day_keys.key_pause_cancel if action == "cancel" else day_keys.key_pause_resume
+    assert not _key_exists(db_engine, marker(pid, ids[action]))
+
+
+def test_conflict_audit_when_rollback_fails(client, db_engine, monkeypatch):
+    # A2 (из 1b): упавший _rollback и второе соединение пула — аудит записан, 409
+    pid = _participant(client, db_engine, 8873)
+    op = str(uuid.uuid4())
+    assert _request(client, 8873, op=op).status_code == 201
+    failed: list[str] = []
+    original = pause._rollback
+
+    def rollback(session):
+        def boom():
+            failed.append("rollback")
+            raise RuntimeError("rollback failed")
+
+        session.rollback = boom  # только у этого экземпляра и на один вызов
+        try:
+            original(session)
+        finally:
+            del session.rollback
+
+    monkeypatch.setattr(pause, "_rollback", rollback)
+    r = _request(client, 8873, days=5, op=op)
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    assert failed == ["rollback"]
+    assert _security_events(db_engine, pid) == [("client_op_id_conflict", "pause_request", op)]
+
+
 # ============================ pause-move-1a1: перенос паузы ============================
 
 
