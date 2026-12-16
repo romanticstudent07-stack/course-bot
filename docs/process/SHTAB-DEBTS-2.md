@@ -52,7 +52,7 @@
 - Ревью #258: downgrade kind/result_ref, отказ INSERT прочих колонок.
 - projector: docstring «кроме Д5» + тихая ветка rejected для pause_started.
 - Долги #259: заглушка «(UTC) … по вашему поясу»; who() при NULL short_no и типы start_at/planned_end_at — не проверено.
-- Мелкая задача тестов (Sonnet или КОДЕР): A1 — caplog на пути нарушения CHECK; права TRUNCATE у app_bot и app_projector, UPDATE/DELETE/TRUNCATE у audit_reader; граница 64, op_kind 65 символов, pid NULL. A2 — коллизия при params_hash NULL; лог ветки IDEMPOTENCY_CONFLICT без pid, op, start_date; start_date на границе поясов и при tz None; гонка шага 6; упавший _rollback и второе соединение пула (РЕВЬЮЕРЫ #284, #286). a4 — pause_id=0 в 422; для cancel/resume: ключ pause_op с NULL params_hash → 409, record_security_event=False → 409, строка лога audit= при коллизии; после 409 коллизии нет маркера pause_cancel/pause_resume (РЕВЬЮЕР #293).
+- STATE после docs-pack-1612 — запас меньше 300 Б до 20 480 (wc в PR): следующий docs-пакет — снимок STATE в docs/history и сжатие «Сейчас» (урок 25.10).
 - security_events: будущее стирание участника должно охватить security_events.pid (FK нет); срок хранения и GC — решить.
 - Docstring pause.py — долг из передачи 25.11 (подробности у Автора в окнах ШТАБа).
 - #312 (не блокер): если GET /pause упал при уже полученных данных, /paused показывает старые данные без ошибки (pausedView c3b-1).
