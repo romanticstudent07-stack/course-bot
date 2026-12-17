@@ -670,3 +670,20 @@ def test_p21_late_approve_then_started(db_engine):
     assert (row.status, row.stage_no, row.restart_no) == ("active", 2, 0)
     assert list(_state(db_engine, pid).status_flags) == ["pause_user"]
     assert _budget(db_engine, pid).days_budget_remaining_annual == 11
+
+
+# P22: cancel → started в одном run_once — отмена выигрывает, INFO, без WARNING.
+def test_p22_cancel_then_started_quiet(db_engine, caplog):
+    pid = _active(db_engine, 4824)
+    budget_before = _budget(db_engine, pid)
+    pause_id = _pause(db_engine, pid)
+    caplog.clear()
+    caplog.set_level(logging.INFO, logger="app.projector")
+    _event(db_engine, pid, "pause_cancel", {"pause_id": pause_id}, APPROVE_AT)
+    _event(db_engine, pid, "pause_started", {"pause_id": pause_id}, STARTED_AT)
+    assert run_once(db_engine) == ProjectorResult(processed=1, skipped=1)
+    assert _pause_row(db_engine, pause_id).status == "cancelled"
+    assert list(_state(db_engine, pid).status_flags) == []
+    assert _budget(db_engine, pid) == budget_before
+    assert _warnings(caplog) == []
+    assert any("пропущен: пауза уже cancelled" in m for m in _infos(caplog))
