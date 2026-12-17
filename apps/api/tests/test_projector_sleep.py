@@ -76,7 +76,7 @@ def test_author_life_op_from_payload():
     assert author_life_op_from_payload({"reason": "author_cmd"}) is None
 
 
-def test_version_is_7():
+def test_projector_version():
     assert PROJECTOR_VERSION == 10
 
 
