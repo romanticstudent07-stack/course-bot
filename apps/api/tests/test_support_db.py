@@ -1,6 +1,6 @@
 """api-sup-1: POST /miniapp/v1/support/question с БД (DATABASE_URL; в CI обязательно).
 
-Тесты t1–t13 карточки api-sup-1 §9. tg_user_id 4301–4399. outbox фикстура db_engine не
+Тесты t1–t13 карточки api-sup-1 §9, t14–t17 — api-sup-2. tg_user_id 4301–4399. outbox фикстура db_engine не
 чистит: строки outbox считаются только по event_type support_question и aggregate_id = pid;
 support_questions — тоже по pid (очищается каскадом через tg_user_registry).
 """
@@ -8,14 +8,17 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import uuid
 
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 from app.db import models
 from app.routers import support
 from app.telegram_init_data import INIT_DATA_HEADER
-from tests.conftest import _database_url, grant_access, valid_init_data
+from tests.conftest import _database_url, grant_access, valid_init_data, wait_for_lock_waiter
 
 URL = "/miniapp/v1/support/question"
 FIRST_LAUNCH = "/miniapp/v1/onboarding/first-launch"
@@ -24,6 +27,7 @@ C1_KEY = "legal.consent_c1_pdn"
 LOGGER = "app.support"
 QUESTION = "  Как пройти первый день курса?  "
 BODY = {"topic_code": "s3", "text": QUESTION}
+LOCK_SQL = text("SELECT pg_advisory_xact_lock(hashtext('participant:' || CAST(:pid AS text)))")
 
 
 def _init(user_id: int) -> str:
@@ -271,3 +275,75 @@ def test_module_constants():
     assert support.SUPPORT_MIN_INTERVAL_S == 30
     assert support.EVENT_TYPE == "support_question"
     assert support.SUPPORT_TOPIC_CODES is models.SUPPORT_TOPIC_CODES
+
+
+# t14
+def test_retry_after_capped_at_interval(db_api_client, db_engine):
+    pid = _first_launch(db_api_client, 4314)
+    assert _post(db_api_client, 4314).status_code == 201
+    with db_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE support_questions SET created_at = created_at + interval '10 seconds' "
+                "WHERE pid = :p"
+            ),
+            {"p": uuid.UUID(pid)},
+        )
+    r = _post(db_api_client, 4314)
+    assert r.status_code == 429, r.text
+    assert r.headers["Retry-After"] == "30"
+
+
+# t15
+def test_surrogate_text_rejected(db_api_client, db_engine):
+    pid = _first_launch(db_api_client, 4315)
+    headers = {
+        INIT_DATA_HEADER: _init(4315),
+        "X-Client-Op-Id": str(uuid.uuid4()),
+        "Content-Type": "application/json",
+    }
+    raw = '{"topic_code": "s3", "text": "ab\\ud800cd"}'
+    r = db_api_client.post(URL, content=raw, headers=headers)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] in ("VALIDATION_ERROR", "SUPPORT_TEXT_INVALID")
+    assert _questions(db_engine, pid) == 0
+
+
+# t16
+def test_commit_failure_503(db_api_client, db_engine, monkeypatch):
+    pid = _first_launch(db_api_client, 4316)
+
+    def _boom(self):
+        raise OperationalError("COMMIT", None, Exception("boom"))
+
+    monkeypatch.setattr(Session, "commit", _boom)
+    r = _post(db_api_client, 4316)
+    assert r.status_code == 503, r.text
+    assert r.json()["code"] == "SERVICE_UNAVAILABLE"
+    assert _questions(db_engine, pid) == 0
+    assert _outbox(db_engine, pid) == []
+
+
+# t17
+def test_parallel_same_pid_one_question(db_api_client, db_engine):
+    pid = _first_launch(db_api_client, 4317)
+    results = []
+    with db_engine.connect() as conn:
+        trans = conn.begin()
+        backend = conn.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        conn.execute(LOCK_SQL, {"pid": pid})
+        threads = [
+            threading.Thread(target=lambda: results.append(_post(db_api_client, 4317)))
+            for _ in range(2)
+        ]
+        for t in threads:
+            t.start()
+        assert wait_for_lock_waiter(db_engine, backend)
+        trans.rollback()
+    for t in threads:
+        t.join(15)
+    assert sorted(r.status_code for r in results) == [201, 429], [r.text for r in results]
+    limited = next(r for r in results if r.status_code == 429)
+    assert 1 <= int(limited.headers["Retry-After"]) <= 30
+    assert _questions(db_engine, pid) == 1
+    assert len(_outbox(db_engine, pid)) == 1

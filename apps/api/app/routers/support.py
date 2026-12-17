@@ -7,7 +7,7 @@
   0) зависимости роутера miniapp_v1 (main.py): вход: session_jwt или initData (переходный период) → rate_limit — раньше разбора
      заголовка и тела (401 раньше 422);
   1) до БД: topic_code не из SUPPORT_TOPIC_CODES → 422 SUPPORT_TOPIC_INVALID; затем
-     len(text.strip()) < 2, len(text) > 2000 или NUL в тексте → 422 SUPPORT_TEXT_INVALID;
+     len(text.strip()) < 2, len(text) > 2000, NUL или одиночный суррогат в тексте → 422 SUPPORT_TEXT_INVALID;
      body = text.strip() (strip режет не меньше btrim → CHECK 0017 не сработает);
   2) одна транзакция: active_pid_locked — нет → 404 PARTICIPANT_NOT_FOUND;
   3) C0 и C1 действуют (consent_status): нет текста → 503 SERVICE_MISCONFIGURED;
@@ -153,6 +153,15 @@ def _released(session: Session, exc: Exception) -> Exception:
 # ---------------------------- логика ----------------------------
 
 
+def _utf8_ok(value: str) -> bool:
+    """False, если в строке одиночный суррогат UTF-16: такой текст в БД не записать."""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def check_body(body: SupportQuestionIn) -> str:
     """Шаг 1 (до БД): тема, затем текст → body = text.strip(); иначе 422."""
     if body.topic_code not in SUPPORT_TOPIC_CODES:
@@ -164,6 +173,7 @@ def check_body(body: SupportQuestionIn) -> str:
         len(stripped) < SUPPORT_BODY_MIN_LEN
         or len(body.text) > SUPPORT_BODY_MAX_LEN
         or "\x00" in body.text
+        or not _utf8_ok(body.text)
     ):
         raise _error(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -210,7 +220,9 @@ def submit_question(
     if freq.last is not None:
         elapsed = (freq.now - freq.last).total_seconds()
         if elapsed < SUPPORT_MIN_INTERVAL_S:
-            retry_after = max(1, math.ceil(SUPPORT_MIN_INTERVAL_S - elapsed))
+            retry_after = min(
+                SUPPORT_MIN_INTERVAL_S, max(1, math.ceil(SUPPORT_MIN_INTERVAL_S - elapsed))
+            )
             raise _released(session, _too_frequent(retry_after))
 
     # 6) строка вопроса
