@@ -424,6 +424,7 @@ const NO_STORAGE_FILES = [
   './DayGuard.tsx',
   './pausedScreen.ts',
   '../pages/PausedPage/PausedPage.tsx',
+  '../pages/DayPage/DayPage.tsx',
 ];
 const BANNED_STORAGE = [
   'localstorage',
