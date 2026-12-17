@@ -288,3 +288,26 @@ describe('session_jwt: возврат в приложение и таймер', 
     expect(headersOf(i).Authorization).toBe('Bearer tok-A');
   });
 });
+
+describe('session_jwt: предел /auth/refresh (jwt-refresh-timeout-1)', () => {
+  it('14. refresh висит → через 20 с отмена, запрос уходит со старым живым токеном', async () => {
+    on(AUTH, session('tok-A'));
+    on(DAY, OK, OK);
+    await apiRequest(DAY);
+    clock = 3_600_000 - 30_000;
+    fetchMock.mockImplementationOnce(
+      (_input: unknown, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        }),
+    );
+    const p = apiRequest(DAY);
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(paths()).toEqual([AUTH, DAY, REFRESH]);
+    expect(initOf(2).signal).toBeInstanceOf(AbortSignal);
+    await vi.advanceTimersByTimeAsync(1);
+    await p;
+    expect(paths()).toEqual([AUTH, DAY, REFRESH, DAY]);
+    expect(headersOf(3).Authorization).toBe('Bearer tok-A');
+  });
+});
