@@ -141,6 +141,8 @@ const AUTH_PATH = '/miniapp/v1/auth';
 const REFRESH_PATH = '/miniapp/v1/auth/refresh';
 const REFRESH_BEFORE_MS = 300_000;
 const MIN_LEFT_MS = 60_000;
+/** Предел ожидания POST /auth/refresh: зависший запрос не держит общий pending (#339). */
+const REFRESH_TIMEOUT_MS = 20_000;
 
 /** 401 на /auth/refresh, после которых нужен новый вход по initData. */
 const REFRESH_REAUTH_CODES = new Set(['AUTH_TOKEN_EXPIRED', 'AUTH_SESSION_EXPIRED', 'AUTH_TOKEN_INVALID']);
@@ -260,12 +262,21 @@ async function authWithInitData(): Promise<void> {
 
 /** Продление по живому токену sent: POST /auth/refresh. */
 async function doRefresh(sent: string): Promise<void> {
-  const response = await fetch(apiUrl(REFRESH_PATH), {
-    method: 'POST',
-    headers: { Accept: 'application/json', Authorization: `Bearer ${sent}` },
-    credentials: 'same-origin',
-  });
-  const payload: unknown = await response.json().catch(() => null);
+  const ctrl = new AbortController();
+  const abortTimer = setTimeout(() => ctrl.abort(), REFRESH_TIMEOUT_MS);
+  let response: Response;
+  let payload: unknown;
+  try {
+    response = await fetch(apiUrl(REFRESH_PATH), {
+      method: 'POST',
+      headers: { Accept: 'application/json', Authorization: `Bearer ${sent}` },
+      credentials: 'same-origin',
+      signal: ctrl.signal,
+    });
+    payload = await response.json().catch(() => null);
+  } finally {
+    clearTimeout(abortTimer);
+  }
   if (response.ok) {
     setToken(parseSession(payload));
     return;
