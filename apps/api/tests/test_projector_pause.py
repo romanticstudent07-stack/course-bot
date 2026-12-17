@@ -408,7 +408,7 @@ def test_p11_requested_refused_cancelled(db_engine, caplog):
     pause_id = _pause(db_engine, pid)
     caplog.set_level(logging.WARNING, logger="app.projector")
     _event(db_engine, pid, "pause_started", {"pause_id": pause_id}, STARTED_AT)
-    run_once(db_engine)
+    assert run_once(db_engine) == ProjectorResult(processed=1, skipped=0)
     assert _pause_row(db_engine, pause_id).status == "cancelled"
     assert "pause_user" not in list(_state(db_engine, pid).status_flags)
     assert _budget(db_engine, pid) == budget_before
@@ -597,3 +597,76 @@ def test_p18_reschedule_repeat_info(db_engine, caplog):
     assert any("already rescheduled" in m for m in _infos(caplog))
     assert _warnings(caplog) == []
     assert _dates(db_engine, pause_id) == (_u(START + DAY), _u(END + DAY))
+
+
+# P12b: поздние кнопки по заявке ended / cancelled — пропуск, INFO, без WARNING (Д5).
+@pytest.mark.parametrize("status", ["ended", "cancelled"])
+def test_p12b_late_buttons_ended_cancelled(db_engine, caplog, status):
+    pid = _active(db_engine, 4820)
+    pause_id = _pause(db_engine, pid)
+    if status == "ended":
+        _start(db_engine, pid, pause_id)
+        _event(
+            db_engine, pid, "pause_ended", {"pause_id": pause_id, "reason": "expired"},
+            END + timedelta(minutes=5),
+        )
+    else:
+        _event(db_engine, pid, "pause_cancel", {"pause_id": pause_id}, APPROVE_AT)
+    run_once(db_engine)
+    assert _pause_row(db_engine, pause_id).status == status
+    caplog.clear()
+    caplog.set_level(logging.INFO, logger="app.projector")
+    late = END + timedelta(hours=1)
+    _event(db_engine, pid, "pause_approved", {"pause_id": pause_id}, late)
+    _event(db_engine, pid, "pause_rejected", {"pause_id": pause_id}, late)
+    assert run_once(db_engine) == ProjectorResult(processed=0, skipped=2)
+    assert _pause_row(db_engine, pause_id).status == status
+    assert _warnings(caplog) == []
+    assert sum(f"пропущен: пауза уже {status}" in m for m in _infos(caplog)) == 2
+
+
+# P19: rejected → started в одном run_once — отказ выигрывает, INFO, без WARNING.
+def test_p19_rejected_then_started_quiet(db_engine, caplog):
+    pid = _active(db_engine, 4821)
+    budget_before = _budget(db_engine, pid)
+    pause_id = _pause(db_engine, pid)
+    caplog.clear()
+    caplog.set_level(logging.INFO, logger="app.projector")
+    _event(db_engine, pid, "pause_rejected", {"pause_id": pause_id}, APPROVE_AT)
+    _event(db_engine, pid, "pause_started", {"pause_id": pause_id}, STARTED_AT)
+    assert run_once(db_engine) == ProjectorResult(processed=1, skipped=1)
+    assert _pause_row(db_engine, pause_id).status == "rejected"
+    assert list(_state(db_engine, pid).status_flags) == []
+    assert _budget(db_engine, pid) == budget_before
+    assert _warnings(caplog) == []
+    assert any("пропущен: пауза уже rejected" in m for m in _infos(caplog))
+
+
+# P20: started → approved в одном run_once — active, бюджет 11, без WARNING.
+def test_p20_started_then_approved_one_batch(db_engine, caplog):
+    pid = _active(db_engine, 4822)
+    pause_id = _pause(db_engine, pid)
+    caplog.clear()
+    caplog.set_level(logging.INFO, logger="app.projector")
+    _event(db_engine, pid, "pause_started", {"pause_id": pause_id}, STARTED_AT)
+    late = START + timedelta(hours=1)
+    _event(db_engine, pid, "pause_approved", {"pause_id": pause_id}, late)
+    assert run_once(db_engine) == ProjectorResult(processed=1, skipped=1)
+    assert _pause_row(db_engine, pause_id).status == "active"
+    assert list(_state(db_engine, pid).status_flags) == ["pause_user"]
+    assert _budget(db_engine, pid).days_budget_remaining_annual == 11
+    assert _warnings(caplog) == []
+    assert any("пропущен: пауза уже active" in m for m in _infos(caplog))
+
+
+# P21: approve с at = START, затем started в одном run_once — active (к P3).
+def test_p21_late_approve_then_started(db_engine):
+    pid = _active(db_engine, 4823)
+    pause_id = _pause(db_engine, pid)
+    _event(db_engine, pid, "pause_approved", {"pause_id": pause_id}, START)
+    _event(db_engine, pid, "pause_started", {"pause_id": pause_id}, STARTED_AT)
+    assert run_once(db_engine) == ProjectorResult(processed=2, skipped=0)
+    row = _pause_row(db_engine, pause_id)
+    assert (row.status, row.stage_no, row.restart_no) == ("active", 2, 0)
+    assert list(_state(db_engine, pid).status_flags) == ["pause_user"]
+    assert _budget(db_engine, pid).days_budget_remaining_annual == 11

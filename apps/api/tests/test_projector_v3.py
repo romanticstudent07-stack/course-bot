@@ -28,8 +28,8 @@ OLD_DAY = "2001-01-01T00:00:00+00:00"
 NEXT_DAY = datetime(2030, 1, 2, 1, 0, tzinfo=timezone.utc)
 
 
-def test_version_is_7():
-    assert PROJECTOR_VERSION == 10  # api-pause-3b
+def test_projector_version():
+    assert PROJECTOR_VERSION == 10  # pause-move-1a2
 
 
 def _open_day(engine, tg_user_id: int):
