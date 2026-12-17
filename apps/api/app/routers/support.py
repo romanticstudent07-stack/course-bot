@@ -54,7 +54,7 @@ from app.consent_status import (
 )
 from app.db.models import SUPPORT_BODY_MAX_LEN, SUPPORT_BODY_MIN_LEN, SUPPORT_TOPIC_CODES
 from app.db.session import get_db_session
-from app.notify_ops import _INSERT_OUTBOX
+from app.outbox_sql import INSERT_OUTBOX as _INSERT_OUTBOX
 from app.participant_lock import active_pid_locked
 from app.session_auth import AuthContext, require_participant
 

@@ -97,7 +97,10 @@ def test_key_tasks_open_format_and_ttl():
 
 # 5. Статика.
 def test_static_outbox_insert_and_kinds():
-    src = Path(notify_ops.__file__).read_text(encoding="utf-8")
+    from app import outbox_sql
+
+    files = (notify_ops.__file__, outbox_sql.__file__)
+    src = "\n".join(Path(f).read_text(encoding="utf-8") for f in files)
     inserts = re.findall(r"INSERT INTO outbox.*?\"\"\"", src, flags=re.S)
     assert inserts, "нет INSERT INTO outbox"
     assert all("RETURNING" not in block for block in inserts)
