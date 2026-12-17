@@ -75,6 +75,7 @@ from app.day_keys import (
     key_noon,
     key_tasks_open,
 )
+from app.outbox_sql import INSERT_OUTBOX as _INSERT_OUTBOX
 from app.participant_lock import lock_participant
 
 logger = logging.getLogger("app.notify_ops")
@@ -186,15 +187,6 @@ _INSERT_KEY = text(
     VALUES (:key, :kind, CAST(:ttl AS interval))
     ON CONFLICT DO NOTHING
     RETURNING key
-    """
-)
-
-# Без возврата строк: у app_projector нет SELECT на outbox (миграция 0009).
-# tx_id — xid8 NOT NULL без DEFAULT; pg_current_xact_id() — номер транзакции, не время.
-_INSERT_OUTBOX = text(
-    """
-    INSERT INTO outbox (aggregate_id, event_type, payload, tx_id)
-    VALUES (:aggregate_id, :event_type, CAST(:payload AS jsonb), pg_current_xact_id())
     """
 )
 

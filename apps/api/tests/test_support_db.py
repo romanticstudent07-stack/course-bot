@@ -347,3 +347,11 @@ def test_parallel_same_pid_one_question(db_api_client, db_engine):
     assert 1 <= int(limited.headers["Retry-After"]) <= 30
     assert _questions(db_engine, pid) == 1
     assert len(_outbox(db_engine, pid)) == 1
+
+
+# t18 (outbox-sql-1)
+def test_insert_outbox_shared():
+    from app import notify_ops, outbox_sql
+
+    assert support._INSERT_OUTBOX is outbox_sql.INSERT_OUTBOX
+    assert notify_ops._INSERT_OUTBOX is outbox_sql.INSERT_OUTBOX
