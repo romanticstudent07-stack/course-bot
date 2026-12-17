@@ -94,7 +94,7 @@ docs/tasks/api-pause-1a.md, разделы 2, 4 и 5, docs/tasks/api-pause-3b.md
     participant_pauses ищется по (id, pid, kind 'user'); статус меняет только UPDATE … WHERE
     id, pid, kind 'user' и ожидаемый статус (права 0018). Нет строки или не тот статус →
     WARNING, пропуск; исключения — тихие пропуски (INFO, без WARNING): Д5 v9 и
-    pause_started по rejected (ниже). Переходы:
+    pause_started по rejected и cancelled (ниже). Переходы:
       pause_approved {pause_id}: requested → approved (v9: at и start_at не сравниваются);
       pause_rejected {pause_id}: requested → rejected;
       v9 (api-pause-3b Д5): pause_approved / pause_rejected по заявке active / ended /
@@ -112,6 +112,7 @@ docs/tasks/api-pause-1a.md, разделы 2, 4 и 5, docs/tasks/api-pause-3b.md
         pause_user, фаза phase_for_flags (Р4). Повтор — статус уже active → пропуск;
         pause_started по rejected (гонка: отказ Автора раньше часов) — пропуск, INFO,
         без WARNING, отказ выигрывает (tests-debt-3, ревью #256 п.2);
+        pause_started по cancelled — так же, INFO (tests-debt-4);
       pause_ended {pause_id, reason expired | by_participant}: active → ended, ended_at = at;
         pause_user снимается, фаза phase_for_flags; D: expired — last_midnight(at, tz)
         (at < planned_end_at → пропуск, Р5), by_participant — next_midnight(at, tz) (Р6);
@@ -1385,8 +1386,8 @@ def _apply_pause_started(
         _skip(event_id, kind, "pause: not found")
         return False
     if pause.status not in ("requested", "approved"):
-        if pause.status == "rejected":
-            # #256 п.2: гонка с отказом Автора — отказ выигрывает, без WARNING.
+        if pause.status in ("rejected", "cancelled"):
+            # #256 п.2, tests-debt-4: отказ или отмена выигрывают, без WARNING.
             logger.info(
                 "projector: %s пропущен: пауза уже %s, event id=%s",
                 kind,
