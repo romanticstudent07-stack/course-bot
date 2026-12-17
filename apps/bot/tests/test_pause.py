@@ -442,3 +442,19 @@ def test_all_pause_texts_are_stubs():
     assert len(names) == 18
     for name in names:
         assert getattr(texts, name).startswith("[заглушка]"), name
+
+
+# --- short_no нет (bot-pause-who-1, долг #259) ---
+
+def test_who_without_short_no():
+    assert pause.who(None) == "#—"
+    assert pause.who(SHORT) == "#004408"
+
+
+def test_tick_card_without_short_no_sent_not_retried():
+    conn = db(watch_rows=[row("requested")._replace(short_no=None)])
+    bot = FakeBot()
+    counts = _tick(conn, bot)
+    assert counts["sent"] == 1 and counts["retry"] == 0
+    (msg,) = bot.sent
+    assert msg["text"] == texts.PAUSE_CARD.format(who="#—", first="20.11", last="22.11", days=3)

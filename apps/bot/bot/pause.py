@@ -105,7 +105,7 @@ class Row(NamedTuple):
     start_at: datetime
     planned_end_at: datetime
     tg_user_id: int
-    short_no: int
+    short_no: int | None
     tz: str | None
     db_now: datetime
     open: bool
@@ -197,8 +197,9 @@ def _status_labels(row: Row, n: int, decided: bool) -> list[str]:
     return []
 
 
-def who(short_no: int) -> str:
-    return f"#{int(short_no):06d}"
+def who(short_no: int | None) -> str:
+    """«#NNNNNN»; short_no нет (NULL в tg_user_registry) → «#—», как подпись outbox (_group_who)."""
+    return "#—" if short_no is None else f"#{int(short_no):06d}"
 
 
 def text_for_label(label: str, row: Row) -> str:
