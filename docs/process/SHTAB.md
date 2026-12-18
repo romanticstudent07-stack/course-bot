@@ -67,7 +67,7 @@
     если правка задевает обе. После мержа Автор скачивает оба файла из Codespaces
     (Explorer → правый клик по docs/process/SHTAB.md → Download, затем так же
     SHTAB-2.md) и заменяет ими свои SHTAB-копия-1.md и SHTAB-копия-2.md; так же
-    SHTAB-LESSONS.md и SHTAB-LESSONS-2.md → SHTAB-копия-3.md и SHTAB-копия-4.md.
+    SHTAB-LESSONS.md, SHTAB-LESSONS-2.md и SHTAB-LESSONS-3.md → SHTAB-копия-3.md, SHTAB-копия-4.md и SHTAB-копия-5.md.
     Никаких «найди строку и вставь после неё» в заметке.
 12. Не больше одного вопроса Автору за ответ, если без ответа можно идти дальше.
     Несколько независимых вопросов — нумеруй, чтобы Автор ответил номерами.
