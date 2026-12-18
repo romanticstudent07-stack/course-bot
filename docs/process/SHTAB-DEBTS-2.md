@@ -65,13 +65,11 @@
 
 ## 9. Кандидаты DEFECTS
 - Список «как в разделе 2 от 11.11» — текста у ШТАБа нет; восстановить из окон Автора, если найдётся.
-- 2 кандидата — docs/research/bot-i3.md §8.
-- 2 кандидата — docs/research/bot-i3-3.md §9 (write_via_bot_flow; topic_bindings против переменных окружения).
-- Гонка лестницы с отчётом (отчёт сервера 11.11): тик лестницы 22:00:49.059 до отчёта → outbox 30 minus2h и plus1h late отправлены уже после сдачи.
-- participant_state.tz DEFAULT 'Europe/Moscow' (0007).
+- Внесено в DEFECTS 18.12 (docs-pack-1812-к): D-44 гонка лестницы, D-45 tz DEFAULT, D-46 bot-i3 §8 (1), D-47 write_via_bot_flow, D-48 topic_bindings, D-49 support_questions при erasure.
+- bot-i3 §8 (2): RG /card role moderator — роль не определена (шапка P6).
 - Онбординг участника с позицией дня пропускает tz_set (отчёт сервера 11.11, вопрос 3): по коду так задумано — пояс только при day_no IS NULL, смена пояса на курсе — отдельная задача (projector.py:65–72, :437; Git Bash Автора @f29063d); канон 04 yaml «timezone: applies_next_day» и 14 §14.11 — со слов docstring, ШТАБом не проверен. Кандидат задачи «смена пояса на курсе», дефект не подтверждён.
 - 02 §2.4 против кода: sleeping при lives = 0, флаг block_lives не ставится (pause-1, pause-2 §4).
-- pause-2 §7: замок life_ops — 'life:'||pid в I2 life_ops против participant:pid; hard_confirm у /pause_author — реестр против I2.
+- pause-2 §7: hard_confirm у /pause_author — реестр против I2 (замок «life:» закрыт OVERRIDES AD-06, #354; D-43).
 - Две вкладки без navigator.locks: вкладка B может записать uncertain поверх нового слота вкладки A — кнопки A висят до перезапуска (ИТОГ окна КАРТОЧКИ c3, со слов окна, не проверено).
 
 КОНЕЦ ЧАСТИ 2 из 2. Часть 1 (§0–§4) — docs/process/SHTAB-DEBTS.md, читать обязательно.
