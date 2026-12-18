@@ -23,6 +23,7 @@ export const PAUSED_TEXT = {
   etaEnding: 'Пауза завершается',
   budgetBar: 'Дни паузы в цикле',
   progressBar: 'Ход паузы',
+  stale: '[заглушка] Не удалось обновить. Показаны прежние данные.',
 } as const;
 
 /**
@@ -65,6 +66,8 @@ export interface PausedViewModel {
   bars: PauseBar[];
   eta: string | null;
   message: string | null;
+  /** Последний GET упал, показаны прежние данные (#312). */
+  stale: boolean;
 }
 
 const HOUR_MS = 3_600_000;
@@ -136,7 +139,7 @@ function isCancellable(status: string): boolean {
  * status из PAUSE_STATUS_CANCELLABLE → cancel (cancellable и can_reschedule === true → cancel и reschedule); status = PAUSE_STATUS_ACTIVE → resume, полосы и ETA;
  * другой status → без кнопок.
  */
-export function pausedView(snapshot: PauseView, nowMs: number): PausedViewModel {
+function baseView(snapshot: PauseView, nowMs: number): Omit<PausedViewModel, 'stale'> {
   if (snapshot.closed) {
     return { kind: 'closed', buttons: [], bars: [], eta: null, message: snapshot.message ?? PAUSE_CONFLICT_TEXT };
   }
@@ -173,4 +176,10 @@ export function pausedView(snapshot: PauseView, nowMs: number): PausedViewModel 
     };
   }
   return { kind: 'other', buttons: [], bars, eta: null, message: snapshot.message };
+}
+
+/** Вид экрана + stale (#312): данные есть, последний GET упал → строка PAUSED_TEXT.stale над прежними данными. */
+export function pausedView(snapshot: PauseView, nowMs: number): PausedViewModel {
+  const stale = !snapshot.closed && snapshot.data !== null && snapshot.error !== null;
+  return { ...baseView(snapshot, nowMs), stale };
 }

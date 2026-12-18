@@ -377,3 +377,24 @@ describe('pausedView: перенос и stage_taken (pause-move-1b-2)', () => {
     expect(v.message).toBe('[заглушка] Пауза на этом Этапе потрачена. Напишите в Помощь: Меню → Помощь');
   });
 });
+
+describe('pausedView: прежние данные при ошибке GET (#312)', () => {
+  const err = { status: 503, code: 'SERVICE_UNAVAILABLE', retryAfter: null };
+
+  it('данные есть и GET упал → прежний вид и stale', () => {
+    const v = pausedView(snap(pauseStatus(), { error: err }), NOW);
+    expect(v.kind).toBe('request');
+    expect(v.buttons).toEqual(['request']);
+    expect(v.stale).toBe(true);
+  });
+
+  it('без ошибки, без данных и при closed → stale false', () => {
+    expect(pausedView(snap(pauseStatus()), NOW).stale).toBe(false);
+    expect(pausedView(snap(null, { error: err }), NOW).stale).toBe(false);
+    expect(pausedView(snap(pauseStatus(), { error: err, closed: true }), NOW).stale).toBe(false);
+  });
+
+  it('PausedPage.tsx: показывает PAUSED_TEXT.stale', () => {
+    expect(source('../pages/PausedPage/PausedPage.tsx')).toContain('{model.stale && <p>{PAUSED_TEXT.stale}</p>}');
+  });
+});
