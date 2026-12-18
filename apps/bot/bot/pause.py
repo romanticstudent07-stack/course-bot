@@ -222,7 +222,9 @@ def text_for_label(label: str, row: Row) -> str:
         text = texts.PAUSE_USER_ACTIVE.format(last=la)
         return text + "\n\n" + texts.PAUSE_USER_LONG_WARN if n >= 3 else text
     if label == ENDING:
-        return texts.PAUSE_USER_ENDING.format(resume=fmt_day(last + timedelta(days=1), utc_mark))
+        resume = (last + timedelta(days=1)).strftime("%d.%m")
+        zone = " (UTC)" if utc_mark else " по вашему поясу"
+        return texts.PAUSE_USER_ENDING.format(resume=resume, zone=zone)
     if label == ENDED:
         return texts.PAUSE_USER_ENDED
     raise ValueError(label)

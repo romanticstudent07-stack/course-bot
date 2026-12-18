@@ -305,7 +305,7 @@ PAUSE_USER_CANCELLED = "[заглушка] Заявка на паузу не д�
 PAUSE_USER_ACTIVE = "[заглушка] Пауза активна до {last} включительно."
 # bot.pause_user_long_warn — при N ≥ 3 дописывается к PAUSE_USER_ACTIVE через пустую строку
 PAUSE_USER_LONG_WARN = "[заглушка] Во время паузы упражнения не выполняются; длительный перерыв рискует прогрессом."
-# bot.pause_user_ending — {resume}: местная дата planned_end_at
-PAUSE_USER_ENDING = "[заглушка] Пауза заканчивается: продолжение с {resume} 00:00 по вашему поясу."
+# bot.pause_user_ending — {resume}: местная дата planned_end_at «дд.мм»; {zone}: « по вашему поясу» или « (UTC)»
+PAUSE_USER_ENDING = "[заглушка] Пауза заканчивается: продолжение с {resume} 00:00{zone}."
 # bot.pause_user_ended
 PAUSE_USER_ENDED = "[заглушка] Пауза закончилась."
