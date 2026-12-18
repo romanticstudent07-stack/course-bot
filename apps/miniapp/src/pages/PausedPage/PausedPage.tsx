@@ -26,7 +26,7 @@ import {
   type PauseViewError,
 } from '@/components/pause.ts';
 import { PAUSE_FORM_DAYS_MAX, PAUSE_FORM_DAYS_MIN, PauseRuntimeContext } from '@/components/pauseRuntime.ts';
-import { pauseErrorToApi, pausedView, type PauseBar } from '@/components/pausedScreen.ts';
+import { PAUSED_TEXT, pauseErrorToApi, pausedView, type PauseBar } from '@/components/pausedScreen.ts';
 
 const pageStyle: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 16, padding: 16 };
 const rowStyle: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4 };
@@ -206,6 +206,7 @@ export function PausedPage() {
 
   return (
     <div className="page" style={pageStyle}>
+      {model.stale && <p>{PAUSED_TEXT.stale}</p>}
       {model.message !== null && <p>{model.message}</p>}
       {model.kind === 'request' && data !== null && (
         <>
