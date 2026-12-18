@@ -458,3 +458,20 @@ def test_tick_card_without_short_no_sent_not_retried():
     assert counts["sent"] == 1 and counts["retry"] == 0
     (msg,) = bot.sent
     assert msg["text"] == texts.PAUSE_CARD.format(who="#—", first="20.11", last="22.11", days=3)
+
+
+# --- конец паузы при поясе UTC (pause-utc-1, долг #259) ---
+
+def test_ending_text_local_zone():
+    end = START + timedelta(days=3)
+    r = row("active", end=end, now=end - timedelta(hours=5), open_=False)
+    expected = texts.PAUSE_USER_ENDING.format(resume="23.11", zone=" по вашему поясу")
+    assert pause.text_for_label("ending", r) == expected
+
+
+def test_ending_text_utc_no_local_zone():
+    end = START + timedelta(days=3)
+    r = row("active", end=end, tz=None, now=end - timedelta(hours=5), open_=False)
+    text = pause.text_for_label("ending", r)
+    assert text == "[заглушка] Пауза заканчивается: продолжение с 22.11 00:00 (UTC)."
+    assert "по вашему поясу" not in text
