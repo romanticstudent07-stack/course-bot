@@ -115,7 +115,7 @@ Telegram-курс личной трансформации: Mini App + бот + b
   `python -m app.projector run | once`; битый DSN или нет драйвера → WARNING с именем класса, код 1.
   API в `participant_state` не пишет никогда.
 - Проектор: `PROJECTOR_VERSION = 10`; список kinds — docstring `app/projector.py`.
-- Бот ходит в БД под ролью `app_bot` (миграция 0009): outbox (доставка), access_grants (заявки Р-2).
+- Бот ходит в БД под ролью `app_bot` (0009 и далее, права колоночные — docstring миграций): outbox (доставка, 0009), access_grants (Р-2, 0010), reflections_log (0011), карточка /card (0013, 0014), support_questions (0017), события и ключи пауз (0018, 0020, 0021), life_writeoffs (0019), participant_pauses — SELECT (0021).
 - Миграции: от `0001_init` до `0023` (#370; последняя — в `docs/STATE.md`).
   Таблиц в public (без alembic_version) — по `apps/api/tests/expected_tables.txt` (число здесь не ведём).
   `tg_user_registry`: pid uuid PK, tg_user_id bigint (>0), short_no bigint identity UNIQUE,
