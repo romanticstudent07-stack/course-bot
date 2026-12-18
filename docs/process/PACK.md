@@ -49,6 +49,7 @@ tools/unpack.py отклоняет пакет целиком из-за загл�
     cd /workspaces/course-bot
     git checkout main && git pull
     git checkout -b <ветка>
+    git branch --show-current
     mkdir -p .tmp && code .tmp/bundle.txt
 Шаг 2. Ты, в bundle.txt: вставь части 1–N подряд и сохрани (Ctrl+S)
 Шаг 3. Ты, в терминале: разложи пакет и проверь
