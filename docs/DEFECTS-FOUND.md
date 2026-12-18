@@ -55,9 +55,7 @@
 - **Закрытые части записи** (было, PR 1a, PR B-1 #36, живой 429 02.10) — `docs/DEFECTS-ARCHIVE.md`, «D-7 (закрытые части)».
 - **Остаётся открытым:**
   - противоречие источников по TTL и `session_jwt` — см. D-9;
-  - rate-limit, РЕВЬЮЕР PR #36 (неблокирующее): INCR и EXPIRE — две команды; при сбое между
-    ними ключ остаётся без TTL (ключ поминутный — лимит не «залипает», только лишние байты
-    в Redis). Фикс позже: MULTI/pipeline (INCR + EXPIRE) или Lua;
+  - rate-limit INCR + EXPIRE — закрыто: pipeline(transaction=True) + expire(nx=True), rate_limit.py:69–71 (Git Bash Автора @c2f95d5); было — docs/DEFECTS-ARCHIVE.md, «D-7 (закрытая часть, 18.12)»;
   - rate-limit, РЕВЬЮЕР PR #36 (неблокирующее): при недоступном Redis каждый запрос ждёт
     до ~0,4 с (connect + read по 0,2 с) в пуле потоков. Фикс позже: «предохранитель» —
     после ошибки N секунд не обращаться к Redis;

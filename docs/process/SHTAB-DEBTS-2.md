@@ -68,7 +68,6 @@
 - Внесено в DEFECTS 18.12 (docs-pack-1812-к): D-44 гонка лестницы, D-45 tz DEFAULT, D-46 bot-i3 §8 (1), D-47 write_via_bot_flow, D-48 topic_bindings, D-49 support_questions при erasure.
 - bot-i3 §8 (2): RG /card role moderator — роль не определена (шапка P6).
 - Онбординг участника с позицией дня пропускает tz_set (отчёт сервера 11.11, вопрос 3): по коду так задумано — пояс только при day_no IS NULL, смена пояса на курсе — отдельная задача (projector.py:65–72, :437; Git Bash Автора @f29063d); канон 04 yaml «timezone: applies_next_day» и 14 §14.11 — со слов docstring, ШТАБом не проверен. Кандидат задачи «смена пояса на курсе», дефект не подтверждён.
-- pause-2 §7: hard_confirm у /pause_author — реестр против I2 (замок «life:» закрыт OVERRIDES AD-06, #354; D-43).
-- Две вкладки без navigator.locks: вкладка B может записать uncertain поверх нового слота вкладки A — кнопки A висят до перезапуска (ИТОГ окна КАРТОЧКИ c3, со слов окна, не проверено).
+- Закрыто 18.12 (Git Bash Автора @c2f95d5; pauseQueue.ts прочитан ШТАБом целиком): «две вкладки» — межвкладочный lock navigator.locks «course-bot-pause-queue» (ifAvailable) есть, под lock слот перечитывается и сверяется opId; hard_confirm /pause_author — кода в apps нет, вопрос реестра против I2 — в ядро Панели (PLAN §5 п.16–18).
 
 КОНЕЦ ЧАСТИ 2 из 2. Часть 1 (§0–§4) — docs/process/SHTAB-DEBTS.md, читать обязательно.
