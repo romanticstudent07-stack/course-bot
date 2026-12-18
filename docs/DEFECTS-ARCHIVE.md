@@ -490,3 +490,47 @@
 ### D-32 (закрытая часть, 28.10)
 
 - **Дополнение 25.10 (ШТАБ):** живое закрытие несданного дня ✅ (silent 00:02:08, missed_streak 1, lives 3). Списание (streak 2 → −1 жизнь) — живьём 26.10. idem +1 при закрытии = ключ day_close (life-ops-a §7); day_no N+1 сразу при submit — норма (DM 3.19).
+
+## Перенос 18.12 (docs-pack-1812-к)
+
+- D-9 — целиком (открытый остаток — строка «Целиком в ARCHIVE» в DEFECTS-FOUND); D-25 — закрыт OVERRIDES AD-06 (#354; см. D-43).
+
+## D-9. initData: противоречия в зеркале (TTL, session_jwt, 403 vs SEAM-1, 503)
+
+- **Статус:** частично решено (Р-12): TTL 24 ч до прода, session_jwt 60 мин — к проду.
+- **Файлы архитектуры (зеркало):**
+  - `build/miniapp-api-contract.yaml` → `securitySchemes.TelegramInitData`:
+    TTL `auth_date` 24 ч (1 ч для `/erasure`, `/refund`); ответы 401/403/409, **503 нет**;
+  - `AGENTS.source.md` и `build/miniapp-frontend-stack.md` (§Аутентификация): 24 ч / 1 ч;
+  - `build/miniapp-security-checklist.md` §2: `max_age_seconds`, «ориентир — 3600»;
+  - `14-data-durability.md` §14.13, `INV-B14-INITDATA-TTL`, `R325`–`R327`,
+    `auth_date_ttl: {write: 300, read: 3600}`: TTL 5 мин (write) / 60 мин (read),
+    затем `POST /miniapp/auth` → `session_jwt` HS256 TTL 60 мин;
+    `R327`: «несуществующий `tg_user_id` → 403 (участник создаётся только через
+    bot-онбординг); авто-создание участника через Mini App запрещено».
+- **Файлы реализации:** `apps/api/app/telegram_init_data.py`, `apps/api/app/config.py`,
+  `.env.example`.
+- **Суть расхождения:**
+  1. **TTL:** три разных значения (24 ч / 3600 / 300+3600). Модель Б14 опирается на
+     `session_jwt`, которого в контракте `miniapp-api-contract.yaml` нет (там initData
+     на каждом запросе). Без `session_jwt` TTL 300 с сломает Mini App через 5 минут.
+  2. **403 для неизвестного `tg_user_id` (Б14 R327) vs SEAM-PATCH-1:** SEAM-1 (выше Б14
+     по старшинству) делает first-launch Mini App ЕДИНСТВЕННОЙ точкой создания участника;
+     R327 это прямо запрещает. Для PR 1a не критично (проверка initData от этого не
+     зависит), но важно для PR 1b+ (first-launch с БД).
+     **PR 1b+1c:** применён SEAM-1 — `docs/DEFECTS-ARCHIVE.md`, «D-9 (закрытые части, 04.10)».
+  3. **503:** — закрыто, `docs/DEFECTS-ARCHIVE.md`, «Перенос 28.10 (docs-pack-2810)».
+- **Сделано здесь (PR 1a):** — `docs/DEFECTS-ARCHIVE.md`, «D-9 (закрытые части, 04.10)».
+- **Предлагаемое решение:** в DOCS-course-bot
+  (а) выбрать одну модель авторизации: «initData на каждом запросе, TTL N» или
+  «initData → session_jwt» (Б14) и привести к ней контракт, checklist и Б14;
+  (б) пометить R327 как отменённый SEAM-PATCH-1 (или внести в OVERRIDES);
+  (в) — сделано, `docs/DEFECTS-ARCHIVE.md`, «Перенос 28.10 (docs-pack-2810)».
+- **Ждём решения Автора:** да — механизм продления `session_jwt` к проду (Р-12); правки зеркала — в DOCS-course-bot.
+
+## D-25. Ключ замка дня: I2B 'life:' vs код 'participant:'
+- **Файл архитектуры (зеркало):** I2B — ключ замка 'life:' || pid.
+- **Файл реализации:** `apps/api/app/participant_lock.py` — 'participant:' || pid (В20, `docs/tasks/iter2-api-2a.md`).
+- **Суть расхождения:** канон и код используют разные ключи advisory-замка.
+- **Предлагаемое решение:** в коде один ключ 'participant:'; канон привести в DOCS-course-bot.
+- **Ждём решения Автора:** нет.
