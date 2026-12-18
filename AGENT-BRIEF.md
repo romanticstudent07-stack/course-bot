@@ -73,7 +73,7 @@ Telegram-курс личной трансформации: Mini App + бот + b
 
 ## 6. Что уже есть в коде
 
-Сводка по коду (main 4995a06; обновлены PROJECTOR_VERSION, app_bot, миграции). Подробности — docstring модулей: их читать, если файл в «ЧТО ПРОЧИТАТЬ».
+Сводка по коду (main 4995a06; 18.12 по fc222f6 обновлены только PROJECTOR_VERSION, миграции и таблицы, остальное не сверено). Подробности — docstring модулей: их читать, если файл в «ЧТО ПРОЧИТАТЬ».
 
 - `apps/api/main.py` — сборка приложения. Все `/miniapp/v1/**` идут ТОЛЬКО через общий роутер
   `build_miniapp_v1_router`: сначала `require_init_data`, затем `rate_limit` (401 раньше 429).
@@ -114,10 +114,10 @@ Telegram-курс личной трансформации: Mini App + бот + b
 - `app/projector.py` — единственный писатель `participant_state` (E1 / INV-1):
   `python -m app.projector run | once`; битый DSN или нет драйвера → WARNING с именем класса, код 1.
   API в `participant_state` не пишет никогда.
-- Проектор: `PROJECTOR_VERSION = 3`; список kinds — docstring `app/projector.py`.
+- Проектор: `PROJECTOR_VERSION = 10`; список kinds — docstring `app/projector.py`.
 - Бот ходит в БД под ролью `app_bot` (миграция 0009): outbox (доставка), access_grants (заявки Р-2).
-- Миграции: от `0001_init` до `0010_access_grants` (последняя — в `docs/STATE.md`).
-  Таблиц в public (без alembic_version): 16; полный список — `apps/api/tests/expected_tables.txt`.
+- Миграции: от `0001_init` до `0023` (#370; последняя — в `docs/STATE.md`).
+  Таблиц в public (без alembic_version) — по `apps/api/tests/expected_tables.txt` (число здесь не ведём).
   `tg_user_registry`: pid uuid PK, tg_user_id bigint (>0), short_no bigint identity UNIQUE,
   created_via text (= 'mini_app_first_launch'), created_at timestamptz, tombstoned_at timestamptz;
   UNIQUE (tg_user_id) WHERE tombstoned_at IS NULL.

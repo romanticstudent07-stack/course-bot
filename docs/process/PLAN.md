@@ -76,7 +76,7 @@
 Д. Ядро до 0-Б
 20. Паузы Р-6а + выход из sleeping. А 1.
 21. Red Flags (60 с в sleeping, author_pause, экстренные контакты). А 1, Р 1.
-22. Erasure с cooling-off 14 дней + GRANT tombstone проектору. А 1, Р 1.
+22. Erasure с cooling-off 14 дней + GRANT tombstone проектору; при отзыве согласия стираются onboarding_form и measurements_log (решение Автора 07.11 «п.2 — да»; требования — карточка api-i3-2). А 1, Р 1.
 23. Выгрузка данных участнику (export worker). А 1.
 24. session_jwt (Р-12) + TTL 1 ч при /refund, /erasure_*. А 1, Р 1.
 25. Долги пачками: D-43…D-48, D-a…D-h, ответы серверу 30.10 №2 №5, DECISIONS В2, docstring projector «часы», хвосты api-3 (ниже). К 2–3.
