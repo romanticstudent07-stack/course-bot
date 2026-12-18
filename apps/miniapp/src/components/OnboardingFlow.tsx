@@ -251,7 +251,7 @@ const NOTICE_FUTURE_DATE = 'Дата рождения не может быть �
 
 export interface OnboardingFlowProps {
   /** Вызывается, когда пользователь на шаге done нажал «Начать». */
-  onComplete: () => void;
+  onComplete: (shortNo: string) => void;
   /** true — ошибку обработал App, компонент ничего не показывает. */
   onSubmitError?: (err: unknown) => boolean;
 }
@@ -407,7 +407,7 @@ export function OnboardingFlow({ onComplete, onSubmitError }: OnboardingFlowProp
     <div className="page" style={pageStyle}>
       <p>{t(TEXT_KEYS.done)}</p>
       <p>Ваш номер участника: {shortNo}</p>
-      <button type="button" onClick={onComplete}>
+      <button type="button" onClick={() => onComplete(shortNo)}>
         Начать
       </button>
     </div>
