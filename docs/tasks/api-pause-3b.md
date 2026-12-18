@@ -69,7 +69,7 @@ AGENT-BRIEF.md 17,1; docs/decisions/DECISIONS.md 7,7; эта карточка �
 Статусы kind user: requested → approved | rejected | cancelled | active; approved → active | cancelled; active → ended.
 - Часы (3a): pause_started {pause_id} — для requested и approved при одних условиях; pause_start_failed с reason not_approved больше не пишется.
 - Проектор принимает старые pause_start_failed {reason: "not_approved"} (заявка → cancelled, как сейчас).
-- Бот (T4): алерт Автору об авто-старте (канон 02 П.2); кнопки Автора по заявке, ставшей active, — ответ «пауза уже началась» (text_id — заглушка в T4), событие не пишется. Признак авто-старта — active без ключа решения бота. Проверка «now < start_at» из api-pause-1a §5 отменена. Карточку T4 правит ШТАБ отдельно.
+- Бот (T4): алерт Автору об авто-старте (канон 02 П.2); кнопки Автора по заявке, ставшей active, — ответ «пауза уже началась» (text_id — заглушка в T4), событие не пишется. Признак авто-старта — active без ключа решения бота. Проверка «now < start_at» из api-pause-1a §5 действует: фраза «отменена» была ошибкой (решил ШТАБ К-5; docs/tasks/miniapp-pause-1.md:20). Карточку T4 правит ШТАБ отдельно.
 
 ## 9. Задетые тесты (правило «Т»)
 Версия — только строка, правка 8 → 9 (номера по edd15c9, выводы команд Автора):
