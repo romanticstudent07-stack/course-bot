@@ -12,7 +12,7 @@ Hash main: 67a515d. ПРОЕКТИРОВЩИК, ИССЛЕДОВАНИЕ, окн
 | onboarding_form.py:337, :353, :386 | form/config, GET и POST form | 5, 6, 7 | config — оба, form — participant (строки по маршрутам не сверены) |
 | consents.py:138 | GET consents | 8 | оба: «нет участника → 200 []» |
 | texts.py:82, :102 | texts | 30, 31 | оба (только роутер) |
-| day.py:821, :856, :905, :942 | current, report/submit, marks, test-enter | 10–13 | participant |
+| day.py:821, :856, :905, :942 | current, test-enter, marks, report/submit | 10–13 | participant |
 | pause.py:684, :695, :730, :754 | pause, request, cancel, resume | 14–17 | participant |
 | checkup.py:300, :315, :348 | config, status, submit | 18–20 | participant |
 | me.py:264, :272 | card, change-map | 21, 22 | participant |
