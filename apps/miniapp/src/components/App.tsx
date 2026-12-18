@@ -312,7 +312,8 @@ export function App() {
   if (phase === 'onboarding') {
     return shell(
       <OnboardingFlow
-        onComplete={() => {
+        onComplete={(no) => {
+          if (no.trim() !== '') setShortNo(no);
           if (reconsent) routeByDraft();
           else void gateRef.current.then(() => goPhase('later'));
         }}
