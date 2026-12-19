@@ -19,7 +19,7 @@ contains: [6.1–6.8, fail-safe, yaml]
 
 - По reply + /card (параметр не нужен, user_id из reply).
 - По кнопке 📇 Карточка под алертами/сообщениями (один тап, привязка автоматическая).
-- По параметру /card #000123 или /card @username (когда нет reply/кнопки).
+- По параметру /card #000123 (когда нет reply/кнопки). По @username не ищем: username не берём (Р-15).
 
 ## 6.3. Короткий номер участника
 
@@ -91,7 +91,7 @@ participant_card:
   invocation:
     - {mode: reply, command: /card}       # user_id из reply
     - {mode: button, label: "📇 Карточка"} # авто-привязка
-    - {mode: parameter, examples: ["/card #000123", "/card @username"]}
+    - {mode: parameter, examples: ["/card #000123"]}   # Р-15: без @username
 
   content_order:
     - who: [timezone, "tg://user?id=", short_no]   # Р-16, Р-15

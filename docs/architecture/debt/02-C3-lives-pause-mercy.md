@@ -14,7 +14,7 @@ tail_to: Б9
 
 осн. адресат Б2; STUB-хвостов нет; тексты экранов выхода/милосердия → Б9
 
-**Выжимка.** Милосердие = два ортогональных примитива Автора: (а) ±жизнь (Б2.5 manual_life_ops, atomic, границы [0,3], работает всегда — независимая операция над счётчиком); (б) ±позиция/откат (предохранитель, /revert по правилам Б2.6). Примитивы применяются независимо. revive_by_author = их атомарная композиция (жизнь + обязательный откат) как выход из block_lives, отличная от restart_paid (полный сброс: reset_progress_to: current_stage_start, restore_lives:3, reset pause_quota, сохранение payment+measurements). Два разных выхода из block_lives — разные события/экраны/метки журнала.
+**Выжимка.** Милосердие = два ортогональных примитива Автора: (а) ±жизнь (Б2.5 manual_life_ops, atomic, границы [0,3], работает всегда — независимая операция над счётчиком); (б) ±позиция/откат (предохранитель, /revert по правилам Б2.6). Примитивы применяются независимо. revive_by_author = их атомарная композиция (жизнь + обязательный откат) как выход из block_lives, отличная от restart_paid (полный сброс: reset_progress_to: current_stage_start, restore_lives:3, reset pause_quota, сохранение данных доступа+measurements; рестарт по промокоду, Р-20). Два разных выхода из block_lives — разные события/экраны/метки журнала.
 
 **Ключевые решения.** Р-C3.1 — два ортогональных примитива, независимы как инструменты Автора. Р-C3.2 — revive_by_author = композиция жизнь+откат; обязателен именно из block_lives (иначе жизнь на застрявшем дне сгорит снова циклом «2 пропуска»). Р-C3.3 (Скептик, NR-инвариант) — композиция revive_by_author атомарна одной транзакцией Б2 (жизнь+позиция вместе); иначе окно между ними даёт повторное сгорание. atomicity_owner: block_2 (симметрично restart_paid). Р-C3.4 — событие «досрочный выход из паузы»: Б10 просит (send_event_to_block_2), Б2 исполняет, b10_removes_itself:false. Р-C3.5 (разграничитель) — две модели выхода: pause_user → ближайший 00:00 (Б2.П6, чистые таймеры); pause_shadow → остаток дедлайна (C2/Р119). C3 владеет только pause_user-выходом. Граница: Б10 = переход block_lives→active (remove_modifier, set_active, refresh_screen_and_start, log_reason), принимает позицию (b10_reads_facts_not_computes), метит restart_paid|revive_by_author. Атомарность всех операций с жизнями — Б2.
 
@@ -34,7 +34,7 @@ block_lives_exits:   # два разных, разные события/метк
   restart_paid:
     type: multi_field_atomic
     effects: [reset_progress_to_current_stage_start, restore_lives_3, reset_pause_quota]
-    preserve: [payment, measurements_journal]
+    preserve: [access_grants, past_stages, measurements_journal]   # Р-20; деньги — в личке с Автором (Р-1)
 pause_early_exit:
   request: Б10 send_event_to_block_2
   execute: Б2

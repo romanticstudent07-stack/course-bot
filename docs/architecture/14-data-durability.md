@@ -276,7 +276,7 @@ decisions:
   R342: "все user-generated тексты HTML-escape; никакого innerHTML"
 
   R343: "Referrer-Policy: no-referrer; signed-URL через fetch→blob→URL.createObjectURL; revoke после закрытия"
-  R344: "utility-проверка initData.user.id vs query_id origin; логирование несоответствий в security-audit"
+  R344: "ЗАКРЫТ, не реализуется (course-bot R-2026-12-03): подмену user и query_id отсекает HMAC initData по всем полям"
 
   # Экспорт
   R345: "экспорт — единый воркер Б15, два триггера (bot + Mini App); доставка либо sendDocument, либо signed-URL S3 TTL 15м"

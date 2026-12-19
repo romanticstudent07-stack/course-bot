@@ -1,13 +1,13 @@
 # ============================================================
-# build/bot-commands-registry.yaml — реестр 34 команд бота (Б17; было 35, −/view_photos — Р-3)
+# build/bot-commands-registry.yaml — реестр 35 команд бота (Б17; −/view_photos Р-3, +/revive Р-20)
 # Источник истины: architecture/normative/B17-admin-panel-patch.md
-# Каноническое число — 34 (было 35; −/view_photos, Р-3) (см. appendix/C-registries.md, раздел 5).
+# Каноническое число — 35 (−/view_photos Р-3; +/revive Р-20) (см. appendix/C-registries.md, раздел 5).
 # Патч Б17 в двух местах пишет 25 — RISK-L-22, ждёт решения Автора.
 # ============================================================
 
 version: "1.0-skeleton"
 source: "Б17 + appendix/C-registries.md#5"
-total_declared: 34   # было 35; −/view_photos, Р-3 (17.10.2026)
+total_declared: 35   # −/view_photos Р-3 (17.10); +/revive Р-20 (15.11.2026)
 total_declared_conflict: 25   # RISK-L-22
 
 # ЗАКРЫТО решением Автора Р-3 (17.10.2026): /view_photos убрана, фото участников нет,
@@ -31,7 +31,7 @@ groups:
       surface: private_chat
     - name: "/pause_author"
       role: owner
-      hard_confirm: true
+      hard_confirm: false   # I2 author_pause: обратимая операция
       audit_layer: privacy
       surface: work_group_reply
     - name: "/unpause_author"
@@ -39,15 +39,23 @@ groups:
       hard_confirm: true
       audit_layer: privacy
       surface: work_group_reply
+    - name: "/revive"
+      role: owner
+      hard_confirm: true
+      audit_layer: base
+      surface: work_group_reply
+      note: "Р-20, R-2026-11-15 §2 А2: выход из block_lives — жизнь + откат одной транзакцией (debt/02-C3 Р-C3.3); жизни min(3, 1 + возврат 02 §2.6); двухшаг; позже — Панель"
     - name: "/block"
       role: owner
       hard_confirm: true
+      hard_confirm_phrase: true   # I2 hard_confirm_phrases
       audit_layer: privacy
       surface: work_group_reply
       open_incompatibility: "Р477 удалил banned_soft/banned_hard из FSM (И2)"
     - name: "/unblock"
       role: owner
       hard_confirm: true
+      hard_confirm_phrase: true   # I2 hard_confirm_phrases
       audit_layer: privacy
       surface: work_group_reply
       open_incompatibility: "Р477 удалил banned_soft/banned_hard из FSM (И2)"
@@ -75,6 +83,7 @@ groups:
   data:
     - name: "/card"
       role: [owner, moderator]
+      open_question: "роль moderator не определена — OVERRIDES OPEN_B, шапка 06; до решения Автора не разграничивать"
       hard_confirm: false
       audit_layer: privacy
       surface: work_group_reply
@@ -191,6 +200,7 @@ groups:
       surface: private_chat
     - name: "/support"
       role: any
+      deprecated: "Р-19: поддержка только «Помощь» в «Меню» Mini App (I4 §8 E2 устарел); удаление из реестра и счёта — после сверки кода бота (ШТАБ)"
       hard_confirm: false
       audit_layer: base
       surface: private_chat
@@ -230,4 +240,4 @@ groups:
       audit_layer: base
       surface: work_group_reply
 
-# Итого: 8 + 5 + 3 + 6 + 3 + 9 = 34 (было 35; −/view_photos, Р-3)
+# Итого: 9 + 5 + 3 + 6 + 3 + 9 = 35 (−/view_photos Р-3; +/revive Р-20)

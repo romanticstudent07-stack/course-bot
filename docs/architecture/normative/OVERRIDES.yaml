@@ -247,6 +247,8 @@ overrides:
       pre_action: "остаток < 60 с → сначала продление; перед отчётом, рефлексией, паузой"
       on_401_from_reauth: "POST /miniapp/v1/auth (initData не старше 60 мин) и один повтор; иначе экран «Откройте приложение заново»"
       keeps: "never_silent_fail; RISK-L-18"
+    rationale: "Автор R-2026-11-29 §1, §2, §3 п.8: продление session_jwt только по живому токену — за 5 мин до exp (по expires_in) и при возврате в приложение; перед отчётом, рефлексией, паузой — при остатке < 60 с; periodic 45 мин (R370) не применяется. 401 → POST /auth (initData ≤ 60 мин) и один повтор, иначе экран «Откройте приложение заново»; очередь записей сохраняется (INV-B14-JWT-NO-DATALOSS)."
+    status: closed
 
   # ---------- AD-06 — ключ замка life-ops = замок участника ----------
   - id: AD-06
@@ -264,6 +266,48 @@ overrides:
     old_value: "'self' https://{s3-domain-ru} data: blob:"
     canonical: "'self' https://{s3-domain-ru} data: blob: https://t.me https://*.telesco.pe"
     rationale: "Решение Автора R-2026-11-26 §6: аватар участника на заставке Mini App. photo_url из initData вида https://t.me/i/userpic/… отвечает 302 на https://cdn*.telesco.pe (проверено 05.12.2026); CSP img-src проверяет и цель редиректа, поэтому нужны оба хоста. Только показ: не хранится и не логируется. unsafe-eval не добавляется, прочие директивы E2 без изменений."
+    status: closed
+  - id: AD-08
+    source: "normative/I2-wave-b.md, врезка AD-08; course-bot DECISIONS Р-6а, Р-20; R-2026-11-15 §2 А3"
+    path: I2.pause_semantics.user_pause.quota
+    old_value: "annual_budget_default: 14; cycle_start_at без правила начала; лимита на Этап и сброса при рестарте нет"
+    canonical:
+      cycle_start_at: "00:00 первого дня задания по поясу участника; после рестарта — заново"
+      renews_at: "годовщина в 00:00; для цикла с 29.02 — 28.02"
+      per_stage: "1 пауза на Этап, не дольше 7 дней (02 П.8)"
+      reset_on: restart_paid
+      not_consumed_by: [author_pause, pause_shadow]
+    rationale: "Р-6а (уточнено Р-20): годовой цикл, не скользящее окно; П.8 снова в силе; рестарт по промокоду обнуляет оба лимита (debt/02-C3 reset_pause_quota)."
+    status: closed
+  - id: AD-09
+    source: "normative/I4-wave-d.md, врезка AD-09; course-bot DECISIONS Р-19; R-2026-11-26"
+    path: I4.onboarding_finalization.E2_support.routing
+    old_value:
+      participant_entry: '/support command in bot OR "Помощь" in Mini App'
+      thread_creation: dedicated support_thread per participant
+    canonical:
+      participant_entry: "«Помощь» только в «Меню» Mini App, после 18+ и согласий; /support в боте нет"
+      thread_creation: "темы на участника нет: пост в тему группы выбранной темы (8 тем), ветка — цепочка ответов"
+      owner_reply: "✉️ → предпросмотр → «Отправить»"
+    rationale: "Р-19. О bot_human_handoff, antispam и owner_ui Р-19 молчит; support-2 отложена (PLAN §5 п.32)."
+    status: closed
+  - id: AD-10
+    source: "normative/I4-wave-d.md, врезка AD-10; course-bot docs/decisions/R-2026-12-03.md"
+    path: I4.mini_app_client.csp_header.covers
+    old_value: "[R372, R344]"
+    canonical: "[R372]"
+    rationale: "R344 закрыт и не реализуется: подмену user и query_id отсекает HMAC initData по всем полям (R-2026-12-03 §1, §3)."
+    status: closed
+  - id: AD-11
+    source: "normative/I4-wave-d.md, врезка AD-11; course-bot DECISIONS Р-19; 08 §8.8; 06 §6.6"
+    path: I4.telegram_topics.write_via_bot_flow
+    old_value: 'trigger: participant taps "написать" on A1-* alert; затем sanitize → preview → participant confirms'
+    canonical:
+      actor: owner
+      trigger: "Автор нажимает ✉️ под сообщением в рабочей группе (08 §8.8)"
+      flow: "текст Автора → предпросмотр → «Отправить» → бот доставляет участнику от имени бота"
+      participant_channel: "только «Помощь» в «Меню» Mini App (AD-09); прямого чата участник↔Автор нет"
+    rationale: "D-47: I4 §5 противоречил 08 §8.8, 06 §6.6, 09 (write_via_bot — канал Автора). Р-19: ответ Автора — ✉️, предпросмотр, «Отправить»."
     status: closed
 
 # ============================================================
