@@ -245,4 +245,9 @@
 - **Суть:** при erasure DELETE на support_questions нет, как у reflections_log.
 - **Статус:** открыт. **Решение:** включить в задачу erasure (PLAN §5 п.22), как D-36.
 
-<!-- следующие записи: новые — с D-50 -->
+## D-50. POST /pause/request: ValueError границ паузы → 500
+- **Файлы:** apps/api/app/routers/pause.py _bounds (:452, вызов :539); pause_rules.pause_days; day_clock.next_midnight.
+- **Суть:** пояс с переводом часов в полночь: next_midnight даёт момент перехода, pause_days → ValueError, не ловится (except только :780) → 500. Затронутые пояса — не проверено.
+- **Статус:** открыт. **Решение:** отказ с кодом по канону — отдельная задача.
+
+<!-- следующие записи: новые — с D-51 -->
