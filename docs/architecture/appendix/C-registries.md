@@ -69,15 +69,15 @@ status: канон (парковка) + собранные реестры (ри�
 | RISK-L-19 | Недоставка push при удалённом боте | Б9 | Fallback на почтовый канал + `dlq` | Monitored |
 | RISK-L-20 | Git-доступ к `config/commands/*.yaml` в обход role_capability_matrix | Б17 | Обязательный CR + подпись коммита + CI-чек `command_role_match` | Parking: OPS |
 | RISK-L-21 | Нарушение неприкосновенности первой записи журнала замеров | Б14 | `append_only_logs`, WORM на бакетах, PITR-верификация | Mitigated |
-| RISK-L-22 | 25-команд-словарь: расхождение между декларацией и каталогом | Б17 | См. раздел 5 ниже; каноническое число — 34 (было 35; −/view_photos, Р-3), счётчик `totals.commands: 25` пересматривается | Open (design decision) |
+| RISK-L-22 | 25-команд-словарь: расхождение между декларацией и каталогом | Б17 | См. раздел 5 ниже; каноническое число — 35 (−/view_photos Р-3; +/revive Р-20), счётчик `totals.commands: 25` пересматривается | Open (design decision) |
 
 ## 5. Реестр команд бота
 
-Источник: `Б17.command_registry`. **Каноническое число — 34 (было 35; −/view_photos, Р-3) команды** (пересчёт по каталогу: 8+5+3+6+3+9 = 34). Сам патч Б17 в двух местах (`stub_closure.closed_by_this_patch` и заголовок RISK-L-22 «25-command dict») говорит 25 — расхождение зафиксировано долгом (RISK-L-22, см. выше). Висячая 36-я команда `/grant_photos_access` закрыта решением Автора Р-3 (17.10.2026) вместе с `/view_photos`: фото участников проект не собирает.
+Источник: `Б17.command_registry`. **Каноническое число — 35 команд (−/view_photos Р-3; +/revive Р-20)** (пересчёт по каталогу: 9+5+3+6+3+9 = 35). Сам патч Б17 в двух местах (`stub_closure.closed_by_this_patch` и заголовок RISK-L-22 «25-command dict») говорит 25 — расхождение зафиксировано долгом (RISK-L-22, см. выше). Висячая 36-я команда `/grant_photos_access` закрыта решением Автора Р-3 (17.10.2026) вместе с `/view_photos`: фото участников проект не собирает.
 
-### 5.1. Жизненный цикл (8)
+### 5.1. Жизненный цикл (9)
 
-`/start`, `/pause_author`, `/unpause_author`, `/block`*, `/unblock`*, `/life`, `/erasure_initiate`, `/erasure_finalize_before_cooling_off`†
+`/start`, `/pause_author`, `/unpause_author`, `/block`*, `/unblock`*, `/life`, `/erasure_initiate`, `/erasure_finalize_before_cooling_off`†, `/revive` (Р-20)
 
 _(*)_ команды `/block` и `/unblock` управляют носителем состояния, которого нет: `banned_soft`/`banned_hard` удалены Р477 (И2). Решение Автора не принято — см. `open_incompatibilities` в [normative/README.md](../normative/README.md).
 _(†)_ противоречит отсрочке стирания И3 (14 дн. при активном возврате). До решения Автора действует И3.
@@ -174,7 +174,7 @@ INV-L-04, 05, 07, 12 — считаются действующими до реш
 
 - **Сводный CI-список.** Итоговый плоский список всех 50+ CI-чеков с id/пойнтером/владельцем — задел под `build/ci-checks.yaml`, см. раздел VI финального отчёта.
 - **Тексты `pre-legal-review`.** Плоский список 15+ id из `text_registry` для отправки юристу — задел под `build/config/text_registry_pre_legal_review.yaml`.
-- **RISK-L-22 (25 vs 34 команд; было 35, −/view_photos — Р-3).** Решение Автора о канонизации числа команд.
+- **RISK-L-22 (25 vs 35 команд; −/view_photos Р-3, +/revive Р-20).** Решение Автора о канонизации числа команд.
 - **Роли `finance` и `moderator`.** Не определены в глоссарии, но используются в матрице прав Б17. Задел — расширить [00-glossary.md](../00-glossary.md) после решения Автора.
 - **Три несовместимости Б17.** См. `open_incompatibilities` в [normative/README.md](../normative/README.md).
 

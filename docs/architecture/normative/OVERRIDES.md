@@ -36,7 +36,7 @@ contains: [навигация по OVERRIDES.yaml, правило чтения, 
 3. Итоговое значение — из `OVERRIDES.yaml`, не из патча.
 4. Если пути нет в `OVERRIDES.yaml` — значение из патча каноническое.
 
-## Что сейчас в реестре (12 записей)
+## Что сейчас в реестре (21 запись)
 
 | id | Путь | Отменено чем | Каноническое значение | Статус |
 |---|---|---|---|---|
@@ -52,8 +52,15 @@ contains: [навигация по OVERRIDES.yaml, правило чтения, 
 | OPEN_C | `I3.red_zone.auto_escalation_60s` | разъяснение | разрешена (эскалация в sleeping, не banned) | closed |
 | AD-01 | `I4.mini_app_client.R339_indexeddb_cache.conflict_ux.on_server_409` | Автор 21.11.2026, врезка AD-01 в И4 | очистка и аудит только при доказанной коллизии op-id; бизнес-409 не удаляет черновики | closed |
 | AD-02 | `I4.mini_app_client.R339_indexeddb_cache.write_queue` | Автор 21.11.2026, врезка AD-02 в И4 | минимальные метаданные очереди пауз; удаление при завершении и полный wipe при смене пользователя; остальные требования R380 сохранены | closed |
+| AD-03 | `I2.idempotency_keys.ttl_by_kind` | course-bot pause-api-a2 (#286), врезка AD-03 в И2 | + `pause_request: 3650 days` | closed |
+| AD-04 | `I2.idempotency_keys.stable_key_recipes.user_pause_grant` | pause-api-a2 (#286), врезка AD-03 в И2 | `pause_request:{pid}:{client_op_id}` | closed |
+| AD-05 | `I4.mini_app_client.R370_R371_silent_reauth` | Автор R-2026-11-29 §1, §2 | без periodic; продление до exp и перед действием; 401 → POST /auth и один повтор | closed |
 | AD-06 | `I2.life_ops.transaction_pattern.sql` | course-bot lock-1a (#353), врезка AD-06 в И2 | `hashtext('participant:' || pid)` вместо `'life:'`; один замок участника | closed |
 | AD-07 | `I4.mini_app_client.csp_header.img_src` | Автор R-2026-11-26 §6, врезка AD-07 в ERRATA (t5n-1e) | E2 img-src + `https://t.me https://*.telesco.pe` (аватар заставки) | closed |
+| AD-08 | `I2.pause_semantics.user_pause.quota` | Автор Р-6а, Р-20, врезка AD-08 в И2 | годовой цикл с 00:00 первого дня задания; 1 пауза на Этап; сброс при restart_paid | closed |
+| AD-09 | `I4.onboarding_finalization.E2_support.routing` | Автор Р-19, врезка AD-09 в И4 | «Помощь» в «Меню»; без темы на участника; ответ ✉️ | closed |
+| AD-10 | `I4.mini_app_client.csp_header.covers` | Автор R-2026-12-03, врезка AD-10 в И4 | `[R372]` | closed |
+| AD-11 | `I4.telegram_topics.write_via_bot_flow` | Автор Р-19; 08 §8.8; врезка AD-11 в И4 | поток Автора: ✉️ → предпросмотр → «Отправить»; участник — только «Помощь» | closed |
 
 ## Как связано с другими файлами
 

@@ -21,6 +21,8 @@ contains: [meta, outbox_contract, backup_contract, participant_state_contract, s
 
 > **Переопределено OVERRIDES AD-06 (course-bot lock-1a, 05.12.2026).** Замок life-ops: ключ `hashtext('participant:' || pid)` вместо `hashtext('life:' || pid)` в `life_ops.transaction_pattern.sql` — по `advisory_locks.short_lived.key_recipe`, где `use_cases` включает `life_op`. Один замок участника на все записи pid. Тело YAML ниже не переписано. См. [OVERRIDES.yaml](OVERRIDES.yaml).
 
+> **Переопределено OVERRIDES AD-08 (course-bot DECISIONS Р-6а, Р-20; R-2026-11-15 §2 А3).** Квота `user_pause` — годовой цикл с 00:00 первого дня задания по поясу участника, не скользящее окно; 1 пауза на Этап, не дольше 7 дн.; между паузами ≥ 24 ч; рестарт обнуляет оба лимита. Тело YAML ниже не переписано. См. [OVERRIDES.yaml](OVERRIDES.yaml).
+
 ## Место в стеке старшинства
 
 Второй уровень нормативного стека. Опирается на И1 (`depends_on: [I1-WAVE-A]`) —
