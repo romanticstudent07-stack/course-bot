@@ -17,6 +17,14 @@
     исключения. Текста исключения, initData, токена, tg_user_id, pid, REDIS_URL в логе нет.
     Ошибки входа сюда не доходят: они возникают раньше, в require_auth.
 
+Предохранитель Redis (redis-breaker-1, D-7): после ошибки Redis процесс
+REDIS_COOLDOWN_SECONDS секунд не обращается к Redis — RedisCounter сразу бросает
+RedisCircuitOpen, а enforce_window отвечает тем же fail-open (WARNING «RedisCircuitOpen»).
+Без предохранителя при недоступном Redis каждый запрос ждал бы connect + read в пуле
+потоков. После паузы следующий запрос снова идёт в Redis: успех сбрасывает предохранитель,
+ошибка включает его заново. Один предохранитель на процесс и REDIS_URL (_breaker_for).
+selftest идёт без предохранителя.
+
 EXPIRE NX требует Redis ≥ 7 (compose: redis:7-alpine). Самопроверка ниже идёт тем же путём.
 
 Самопроверка на сервере (настоящий Redis):
@@ -26,6 +34,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import time
 from collections.abc import Callable
 from functools import lru_cache
 from typing import Protocol
@@ -46,6 +55,7 @@ REFRESH_KEY_PREFIX = "rl:refresh"
 SELFTEST_KEY = "rl:selftest"
 RATE_LIMITED_CODE = "RATE_LIMITED"
 RATE_LIMITED_MESSAGE = "Слишком много запросов. Подождите минуту."
+REDIS_COOLDOWN_SECONDS = 30  # redis-breaker-1: решение ШТАБа (К-5), в config не выносится
 _FAIL_OPEN_LOG = "rate-limit: redis unavailable (%s), fail-open"
 
 
@@ -56,21 +66,65 @@ class Counter(Protocol):
         """Первый INCR (результат 1) ставит ключу срок жизни ttl_seconds."""
 
 
+class RedisCircuitOpen(Exception):
+    """Предохранитель открыт: Redis недавно ошибся, обращения к нему нет."""
+
+
+class RedisBreaker:
+    """Предохранитель: после ошибки REDIS_COOLDOWN_SECONDS секунд к Redis не обращаться."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._tripped_at: float | None = None
+
+    def is_open(self) -> bool:
+        """True, пока с последней ошибки не прошло REDIS_COOLDOWN_SECONDS."""
+        tripped_at = self._tripped_at
+        if tripped_at is None:
+            return False
+        return self._clock() - tripped_at < REDIS_COOLDOWN_SECONDS
+
+    def trip(self) -> None:
+        """Запомнить момент ошибки Redis."""
+        self._tripped_at = self._clock()
+
+    def reset(self) -> None:
+        """Сбросить предохранитель (Redis ответил)."""
+        self._tripped_at = None
+
+
 class RedisCounter:
     """Counter поверх redis-py: INCR и EXPIRE NX одной командой (MULTI/EXEC).
 
     Ключ без срока жизни не остаётся даже при обрыве между командами (6.7).
+    С предохранителем: открыт → RedisCircuitOpen без обращения к Redis;
+    ошибка Redis → trip() и то же исключение дальше; успех → reset().
     """
 
-    def __init__(self, client: redis.Redis) -> None:
+    def __init__(self, client: redis.Redis, breaker: RedisBreaker | None = None) -> None:
         self._client = client
+        self._breaker = breaker
 
-    def incr(self, key: str, ttl_seconds: int) -> int:
+    def _incr(self, key: str, ttl_seconds: int) -> int:
         pipe = self._client.pipeline(transaction=True)
         pipe.incr(key)
         pipe.expire(key, ttl_seconds, nx=True)
         value, _ = pipe.execute()
         return int(value)
+
+    def incr(self, key: str, ttl_seconds: int) -> int:
+        breaker = self._breaker
+        if breaker is None:
+            return self._incr(key, ttl_seconds)
+        if breaker.is_open():
+            raise RedisCircuitOpen()
+        try:
+            value = self._incr(key, ttl_seconds)
+        except Exception:
+            breaker.trip()
+            raise
+        breaker.reset()
+        return value
 
 
 @lru_cache(maxsize=4)
@@ -81,6 +135,12 @@ def _redis_client(url: str, timeout_seconds: float) -> redis.Redis:
         socket_timeout=timeout_seconds,
         socket_connect_timeout=timeout_seconds,
     )
+
+
+@lru_cache(maxsize=4)
+def _breaker_for(url: str) -> RedisBreaker:
+    """Один предохранитель на процесс и URL Redis (как _redis_client)."""
+    return RedisBreaker()
 
 
 def _warn_fail_open(reason: str) -> None:
@@ -98,7 +158,7 @@ def get_counter(settings: Settings = Depends(get_settings)) -> Counter | None:
     except Exception as exc:  # noqa: BLE001 — любая ошибка клиента → fail-open
         _warn_fail_open(type(exc).__name__)
         return None
-    return RedisCounter(client)
+    return RedisCounter(client, breaker=_breaker_for(settings.redis_url))
 
 
 def seconds_to_next_minute(now: float) -> int:
