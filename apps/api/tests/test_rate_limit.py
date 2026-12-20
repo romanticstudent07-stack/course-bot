@@ -3,6 +3,7 @@
 Без БД и без настоящего Redis: счётчик — FakeCounter, время — FakeClock.
 Тестовое приложение собирается тем же build_miniapp_v1_router, что и main.py;
 подключение в create_app проверяется на настоящем main.app (limit=2 → третий 429).
+redis-breaker-1 (D-7): предохранитель Redis — тесты B1–B3, клиент — FlakyRedis.
 """
 from __future__ import annotations
 
@@ -18,6 +19,9 @@ from app.errors import install_error_handlers
 from app.rate_limit import (
     KEY_TTL_SECONDS,
     RATE_LIMITED_MESSAGE,
+    REDIS_COOLDOWN_SECONDS,
+    RedisBreaker,
+    RedisCircuitOpen,
     RedisCounter,
     get_clock,
     get_counter,
@@ -36,6 +40,7 @@ USER_A = 987654321
 USER_B = 123456789
 PING = "/miniapp/v1/ping"
 FAIL_OPEN_MSG = "rate-limit: redis unavailable (%s), fail-open"
+BREAKER_T0 = 1000.0
 
 
 class FakeCounter:
@@ -121,6 +126,21 @@ class FakeRedis:
 
     def expire(self, key: str, seconds: int, nx: bool = False) -> bool:
         raise AssertionError("EXPIRE вне pipeline")
+
+
+class FlakyRedis(FakeRedis):
+    """FakeRedis, который при fail=True ломается на pipeline(); считает обращения."""
+
+    def __init__(self, fail: bool = True) -> None:
+        super().__init__()
+        self.fail = fail
+        self.client_calls = 0
+
+    def pipeline(self, transaction: bool = True) -> FakePipeline:
+        self.client_calls += 1
+        if self.fail:
+            raise ConnectionError("redis://secret-host:6379 refused")
+        return super().pipeline(transaction)
 
 
 def _headers(user_id: int = USER_A) -> dict[str, str]:
@@ -275,6 +295,64 @@ def test_redis_counter_expire_only_on_first_incr():
     assert fake.expires == [("rl:miniapp:1:1", 120)]
     assert all(p.transaction for p in fake.pipelines)
     assert fake.expire_calls == [("rl:miniapp:1:1", 120, True)] * 2
+
+
+def test_breaker_b1_error_then_open_without_client_call():
+    assert REDIS_COOLDOWN_SECONDS == 30
+    clock = FakeClock(BREAKER_T0)
+    fake = FlakyRedis(fail=True)
+    counter = RedisCounter(fake, breaker=RedisBreaker(clock=clock))
+    with pytest.raises(ConnectionError):
+        counter.incr("rl:miniapp:1:1", 120)
+    assert fake.client_calls == 1
+    with pytest.raises(RedisCircuitOpen):
+        counter.incr("rl:miniapp:1:1", 120)
+    clock.now = BREAKER_T0 + REDIS_COOLDOWN_SECONDS - 0.5
+    with pytest.raises(RedisCircuitOpen):
+        counter.incr("rl:miniapp:1:1", 120)
+    assert fake.client_calls == 1
+
+
+def test_breaker_b2_after_cooldown_calls_client_success_resets():
+    clock = FakeClock(BREAKER_T0)
+    fake = FlakyRedis(fail=True)
+    breaker = RedisBreaker(clock=clock)
+    counter = RedisCounter(fake, breaker=breaker)
+    with pytest.raises(ConnectionError):
+        counter.incr("rl:miniapp:1:1", 120)
+    assert breaker.is_open()
+    clock.now = BREAKER_T0 + REDIS_COOLDOWN_SECONDS
+    fake.fail = False
+    assert counter.incr("rl:miniapp:1:1", 120) == 1
+    assert fake.client_calls == 2
+    assert not breaker.is_open()
+    assert counter.incr("rl:miniapp:1:1", 120) == 2
+    assert fake.client_calls == 3
+    # reset() снимает открытый предохранитель сразу, без ожидания паузы.
+    breaker.trip()
+    assert breaker.is_open()
+    breaker.reset()
+    assert not breaker.is_open()
+
+
+def test_breaker_b3_http_fail_open_one_client_call(make_client, caplog):
+    caplog.set_level(logging.WARNING, logger="app.rate_limit")
+    fake = FlakyRedis(fail=True)
+    counter = RedisCounter(fake, breaker=RedisBreaker(clock=FakeClock(BREAKER_T0)))
+    client = make_client(counter=counter, limit=1)
+    h = _headers()
+    assert [client.get(PING, headers=h).status_code for _ in range(3)] == [200, 200, 200]
+    assert fake.client_calls == 1
+    records = [rec for rec in caplog.records if rec.name == "app.rate_limit"]
+    assert [rec.levelno for rec in records] == [logging.WARNING] * 3
+    assert [rec.getMessage() for rec in records] == [
+        FAIL_OPEN_MSG % "ConnectionError",
+        FAIL_OPEN_MSG % "RedisCircuitOpen",
+        FAIL_OPEN_MSG % "RedisCircuitOpen",
+    ]
+    assert "secret-host" not in caplog.text
+    assert "6379" not in caplog.text
+    assert str(USER_A) not in caplog.text
 
 
 def test_get_counter_empty_url_fail_open(caplog):
