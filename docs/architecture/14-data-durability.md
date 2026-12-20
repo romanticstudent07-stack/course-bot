@@ -138,7 +138,7 @@ Delivery-health: Б14 обеспечивает поля (`outbox.created_at`, `o
 | `blob_ref_materializer` (TG → S3) | Блок 15 | ⏳ не начат |
 | `photo_ingest_worker` (staging → pii-photos, saga, EXIF-strip) | Блок 15 | ⏳ не начат |
 | `photo_retention_worker` (object tag → lifecycle) | Блок 15 | ⏳ не начат |
-| `signed_url_service` (pre-sign, TTL 5м фото / 15м экспорт) | Блок 15-инфра | ⏳ не начат |
+| `signed_url_service` — не делаем: фото нет (Р-3), pre-signed нет (Р-5), экспорт — файлом в боте (В-3), S3 — только бэкапы и WORM (Р-10) | Блок 15-инфра | ✖ не делаем |
 | `export_worker` (два триггера, две доставки) | Блок 15 | ⏳ не начат |
 | Мониторинг Mini App: `auth_success_rate`, `api_p95`, `s3_url_errors`, `csp_violations` | Блок 15 | ⏳ не начат |
 | Хостинг фронта Mini App, доставка CSP-заголовков, TLS, `/security/csp-report` | Блок 15-инфра | ⏳ не начат |
@@ -353,7 +353,7 @@ security:
 
 boundaries:
   left:  "Б4 (set_tz, submit_measurement, photo_consent), Б5 (stage_definition, checkup_config), Б10 (stage_completed, menu_button web_app), Б13 (revert), Б16 (refund), Б1 (tg_user_id↔pid, helper.permissions, feature_flags), правовой блок, Автор (publish, correction, catalog_upsert, export), Mini App клиент (auth, API calls)"
-  right: "Б10 (publish_stage, gate-факт), Б5 (витрина), Р132 (рассылка), Б6 (карточка Автора + фото), Б10-UI (участник), Mini App (Карта, фото, срез, экспорт), тракт уведомлений (Б9+Б15+Б8) для dynamics_alert, Б15-инфра (S3 signed-URL, export worker, blob materializer, retention, erasure, durability)"
+  right: "Б10 (publish_stage, gate-факт), Б5 (витрина), Р132 (рассылка), Б6 (карточка Автора; фото нет — Р-3), Б10-UI (участник), Mini App (Карта, срез, экспорт; фото нет — Р-3), тракт уведомлений (Б9+Б15+Б8) для dynamics_alert, Б15-инфра (S3 signed-URL, export worker, blob materializer, retention, erasure, durability)"
   top:   "нет выпускника (философия финиша нет)"
 
 stub_tails:
