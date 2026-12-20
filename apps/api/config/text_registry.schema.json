@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/romanticstudent07-stack/DOCS-course-bot/architecture/build/config-schemas/text_registry.schema.json",
   "title": "text_registry — реестр всех текстов бота (владелец Б9)",
-  "description": "Единый источник текстов системы. Формат ключа: '{домен}.{имя}', где домен — код блока-владельца триггера (B2, B4, B7, B9, B10, B14, B15, B16 или legal). Тональность одна из трёх (soft/neutral/strict). Правовой статус — pre-legal-review (блокирует прод) либо approved (снят юристом).",
+  "description": "Единый источник текстов системы. Формат ключа: '{домен}.{имя}', где домен — код блока-владельца триггера (B2, B4, B7, B9, B10, B14, B15, B16 или legal). Тональность одна из четырёх (soft/neutral/dry/strict; Р-8). Правовой статус — pre-legal-review (блокирует прод) либо approved (снят юристом).",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "owner_block", "durability_block", "entries"],
@@ -41,7 +41,7 @@
         },
         "tone": {
           "type": "string",
-          "enum": ["soft", "neutral", "strict"],
+          "enum": ["soft", "neutral", "dry", "strict"],
           "description": "Тон текста (И4). soft — эмпатичный, neutral — фактологический, strict — обязывающий."
         },
         "legal_status": {
