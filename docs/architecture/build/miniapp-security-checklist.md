@@ -24,7 +24,7 @@ Telegram передаёт `auth_date` (Unix timestamp создания).
 Проект должен:
 
 - проверять, что `auth_date` не старше окна;
-- окно задавать конфигом (`miniapp.init_data.max_age_seconds`, ориентир — 3600);
+- окно: на `POST /miniapp/v1/auth` — 60 мин (R-2026-11-29 §1); в переходный период на остальных маршрутах — 24 ч (Р-12), убрать при выключении входа по initData; задаётся конфигом;
 - при просрочке — требовать повторного запуска Mini App.
 
 Без этой политики украденный initData можно использовать бесконечно.
@@ -43,9 +43,9 @@ Telegram передаёт `auth_date` (Unix timestamp создания).
 Первый запуск Mini App обязан идти строго в порядке:
 
 1. `age_gate` (hard check — ввод даты рождения);
-2. `legal_consents` (C1–C6, разрешённые);
-3. `payment`;
-4. `pid_creation` (участник материализуется в БД).
+2. `legal_consents` — обязательны C0 и C1; C2–C6 на first-launch не принимаются (контракт first-launch);
+3. `pid_creation` (участник материализуется в БД).
+Оплаты в Mini App нет (Р-1). Доступ (Р-2): без access_grants.status = granted — 403 ACCESS_NOT_GRANTED, pid не создаётся.
 
 Инвариант — `INV-AGE-GATE-BEFORE-PID` (ADD3 ERRATA).
 

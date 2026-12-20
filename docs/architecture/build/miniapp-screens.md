@@ -75,6 +75,7 @@ doc_version: "скелет v0"
 |---|---|---|
 | `error.401` | `/error/401` | Вход не удался: `session_jwt` истёк или достигнут потолок 24 ч, а initData старше 60 мин или невалидна → экран «Откройте приложение заново» (R-2026-11-29 §1); очередь записей сохраняется; текст — заглушка до 0-Б |
 | `error.403` | `/error/403` | Whitelist-only route открыт не-владельцем |
+| `access.none` | — | «Доступ не открыт» (Р-2 п.8): участника нет, доступ не выдан — status → no_access или first-launch → 403 ACCESS_NOT_GRANTED; текст и кнопка — заглушки в коде (startup.ts); ключ text_registry (формат Р-8) — с настоящими текстами до 0-Б (course-bot D-39) |
 | `error.404` | `/error/404` | Нет маршрута |
 | `error.maintenance` | `/maintenance` | `/panic_maintenance` активен (Б17) |
 

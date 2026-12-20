@@ -24,12 +24,12 @@ contains: [4 уровня сборки, 6 итераций Mini App-first, boot-
 до принятия решения об облачном провайдере:
 
 - **Итерация 0-А (локальная инфра)** — Postgres 16 / Redis 7 / Garage (S3-совместимый, образ `dxflrs/garage`)
-  в контейнерах на сервере Автора, публичный HTTPS через Cloudflare Tunnel.
+  в контейнерах на сервере Автора, вход — Tailscale serve (только tailnet, только Автор); Cloudflare Tunnel неприменим (course-bot D-5).
 - **Итерация 0-Б (переезд на облако)** — Yandex Cloud / Timeweb / VK Cloud, Managed
   PostgreSQL + Object Storage, реальный `{s3-domain-ru}`.
 
 Локальный стек описан в репозитории реализации в файлах:
-`infra/SERVER-IRONCLAD.md`, `infra/docker-compose.dev.yml`, `infra/CLOUDFLARE-TUNNEL.md`.
+`infra/SERVER-IRONCLAD.md`, `infra/docker-compose.dev.yml`, `infra/README.md`.
 Правило нулевых потерь: переход 0-А → 0-Б **не меняет контракты** (API, БД, тексты).
 Меняется только инфраструктура (провайдер, deployment, backup).
 
@@ -97,10 +97,9 @@ contains: [4 уровня сборки, 6 итераций Mini App-first, boot-
 
 Работает на сервере IRONCLAD, без облачных зависимостей. См. `infra/SERVER-IRONCLAD.md`.
 
-1. Docker + Docker Compose v2 + `cloudflared` — установлены на сервере (уже готово).
+1. Docker + Docker Compose v2 — установлены на сервере (уже готово); `cloudflared` — служба чужого проекта, не трогать (course-bot D-5).
 2. Telegram Bot регистрация в BotFather: `/newbot`. `/newapp` — только если нужна прямая ссылка вида `t.me/<бот>/<app>`; `/setdomain` — настройка Telegram Login Widget, для Mini App не нужна.
-3. Cloudflare Tunnel — именованный туннель на свой домен
-   (см. `infra/CLOUDFLARE-TUNNEL.md` в репо реализации).
+3. Вход: dev — Tailscale serve (только tailnet, только Автор); прод и внешние тестировщики — позже: VPS в РФ как вход, туннель дом→VPS через autossh или WireGuard, не Tailscale (course-bot D-5).
 4. Vite + React + TypeScript скелет через `npx @telegram-apps/create-mini-app` —
    в multi-stage Docker (`node:20-alpine`), т.к. Node на сервере не установлен.
 5. FastAPI скелет в `apps/api/`: `main.py`, `/healthz`, alembic init.
@@ -108,7 +107,7 @@ contains: [4 уровня сборки, 6 итераций Mini App-first, boot-
 7. `infra/docker-compose.dev.yml` — сервисы `db`, `redis`, `garage` (первый бакет создаётся при старте, init-контейнер не нужен),
    позже `api`, `bot`. Всё на 127.0.0.1 (правило IRONCLAD), с лимитами памяти.
 8. Проверка: `docker compose up -d`, бот отвечает на `/start`, Mini App открывается
-   по Menu Button через HTTPS туннеля.
+   по Menu Button через HTTPS входа (шаг 3).
 
 ### Итерация 0-Б — переезд на облако (после Итерации 0-А, 1 неделя)
 
@@ -123,7 +122,7 @@ contains: [4 уровня сборки, 6 итераций Mini App-first, boot-
 
 **Mini App:**
 - Экраны `onb.welcome` → `onb.age-gate` → `onb.consent-152fz` → `onb.offer` → `onb.form` → `onb.checkup` → `onb.rules`.
-- Валидация `initData` на сервере (эндпоинт `/miniapp/v1/onboarding/first-launch`).
+- Вход: initData проверяется на сервере только в `POST /miniapp/v1/auth` → `session_jwt` (R-2026-11-29 §1); `first-launch` и остальные маршруты — по `session_jwt` (переходный период — контракт, TelegramInitData).
 - IndexedDB для черновиков анкеты.
 
 **Bot:**
