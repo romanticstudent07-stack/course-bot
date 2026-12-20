@@ -78,10 +78,10 @@ components:
       type: object
       required: [status]
       description: |
-        Ответ GET /miniapp/v1/onboarding/status — ровно одна из трёх форм:
+        Ответ GET /miniapp/v1/onboarding/status — ровно одна из четырёх форм:
         {status: returning, short_no} — участник есть, C0 и C1 действуют;
         {status: reconsent, reasons} — участник есть, хоть одно из C0, C1 не действует;
-        {status: new} — участника нет или он удалён (erased): тело одинаковое.
+        {status: new} — участника нет или он удалён (erased), доступ выдан (Р-2): тело одинаковое. {status: no_access} — участника нет и access_grants.status ≠ granted (Р-2); существующих участников гейт не трогает.
         Пустые поля не отдаются. pid не отдаётся никогда.
       properties:
         status: { type: string, enum: [returning, reconsent, new, no_access] }
@@ -202,8 +202,8 @@ paths:
         «Сегодня» для возраста — дата в часовом поясе сервера (SERVER_TIMEZONE,
         Europe/Moscow): пояс участника на first-launch ещё неизвестен.
         Дата рождения не хранится: проверка только в момент запроса.
-        Неизвестный tg_user_id не даёт 403: first-launch — единственная точка
-        создания участника (SEAM-PATCH-1).
+        Неизвестный tg_user_id с выданным доступом не даёт 403: first-launch — единственная точка
+        создания участника (SEAM-PATCH-1). Без доступа (Р-2) — 403 ACCESS_NOT_GRANTED, pid не создаётся.
         Идемпотентность через tg_user_id: повторный вызов → 201 с тем же телом
         (тот же pid и short_no). Согласие из тела пишется (give), только если оно
         не действует: give не было, последнее событие — revoke или сменился текст
@@ -248,17 +248,17 @@ paths:
 
   /miniapp/v1/onboarding/status:
     get:
-      summary: "Кто открыл Mini App: returning / reconsent / new (course-bot D-22)"
+      summary: "Кто открыл Mini App: returning / reconsent / new / no_access (course-bot D-22, Р-2)"
       description: |
         Параметров и тела нет; tg_user_id — только из проверенного входа: sub токена typ=pre_participant или tg_user_registry по pid токена typ=participant (R-2026-11-29 §1); в переходный период — из проверенной initData. Только чтение.
         Согласие действует, если последнее событие по нему — give и снимок текста
         (text_snapshot) равен текущему тексту ключа в text_registry; ver_of_text — не критерий.
         Решение — только по consent_events и text_registry; participant_state не используется (INV-1).
-        Неизвестный tg_user_id не даёт 403: ответ 200 {status: new} (SEAM-PATCH-1).
+        Неизвестный tg_user_id не даёт 403: ответ 200 {status: new}, без доступа — {status: no_access} (Р-2; SEAM-PATCH-1).
         Фаза sleeping — позже (задача, которая введёт /block).
         Уточнено реализацией course-bot (course-bot D-22).
       responses:
-        "200": { description: "Одна из трёх форм OnboardingStatus", content: { application/json: { schema: { $ref: "#/components/schemas/OnboardingStatus" }}}}
+        "200": { description: "Одна из четырёх форм OnboardingStatus", content: { application/json: { schema: { $ref: "#/components/schemas/OnboardingStatus" }}}}
         "401": { $ref: "#/components/responses/Unauthorized" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
@@ -368,7 +368,7 @@ paths:
 
   /miniapp/v1/day/report/submit:
     post:
-      summary: "Отправить отчёт дня"
+      summary: "Отправить отчёт дня (повтор с тем же X-Client-Op-Id → тот же 200, course-bot D-26)"
       parameters: [{ in: header, name: X-Client-Op-Id, required: true, schema: { type: string, format: uuid }}]
       # TODO: request body, П-31 (day_counting: on_confirmed_db_write)
 
@@ -663,7 +663,7 @@ paths:
   # ---------------- Тексты (Б9 + И4) ----------------
   /miniapp/v1/texts/{key}:
     get:
-      summary: "Чтение текста из text_registry по ключу {домен}.{имя}"
+      summary: "Чтение текста из text_registry по ключу {Раздел}.{имя} (Р-8; шаблон — config-schemas/text_registry.schema.json)"
       parameters: [{ in: path, name: key, required: true, schema: { type: string, pattern: "^[a-z0-9_]+\\.[a-z0-9_]+$" }}]
 
   /miniapp/v1/texts/bulk:

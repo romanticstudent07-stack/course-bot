@@ -3,13 +3,13 @@ file: build/db-tables-index.md
 title: "Реестр таблиц БД: имя → владелец → назначение"
 status: скелет
 doc_version: "db-tables-index v1.1"
-contains: [32 таблицы + 2 роли БД, ссылка на db-schema.sql]
+contains: [33 таблицы + 2 роли БД, ссылка на db-schema.sql]
 ---
 
 # db-tables-index.md — реестр таблиц БД
 
 Реестр имён и владельцев. Колонки, типы, ключи и индексы для критичных таблиц — в
-[db-schema.sql](db-schema.sql) (8 эталонных таблиц). Остальные 24 таблицы наполняются
+[db-schema.sql](db-schema.sql) (8 эталонных таблиц). Остальные 25 таблиц наполняются
 как alembic-миграции в репозитории `course-bot` во время Итерации 1
 (см. [build-order.md](build-order.md), Уровень 1 и Итерация 1).
 
@@ -20,11 +20,12 @@ contains: [32 таблицы + 2 роли БД, ссылка на db-schema.sql]
 - Пара «владелец + durability-owner» — стандарт архитектуры, не двоевластие. Инвариант
   `single_owner_per_table` относится к **владельцу контракта**, не к durability.
 
-## Таблицы (32)
+## Таблицы (33)
 
 | Таблица | Владелец / durability | Назначение |
 |---|---|---|
 | `tg_user_registry` | Б4 (SEAM-1) | Регистрация Telegram-пользователей, первый вход через Mini App |
+| `access_grants` | Б4 (SEAM-1, Р-2) / Б14 | Доступ по промокоду (Р-2): заявка в боте → админ-тема [Выдать доступ]/[Запретить] → флажок по tg_user_id; granted — гейт first-launch |
 | `participant_state` | Б10 (`participant_state_projector`) / Б14 | Проекция FSM участника (E1 ERRATA: regular table) |
 | `state_transition_log` | Б10 / Б14 | Append-only лог переходов состояний |
 | `role_capability_matrix` | Б17 | Матрица «команда × роль» (E3 ERRATA) |
@@ -69,7 +70,7 @@ contains: [32 таблицы + 2 роли БД, ссылка на db-schema.sql]
 
 ## Долги реестра
 
-- Столбцы, типы, ключи, индексы для 24 таблиц вне [db-schema.sql](db-schema.sql) — наполняются
+- Столбцы, типы, ключи, индексы для 25 таблиц вне [db-schema.sql](db-schema.sql) — наполняются
   как alembic-миграции в `course-bot` во время Итерации 1.
 - Retention-политики для не-audit таблиц — в [../99/99-03-yaml-v2ext.md](../99/99-03-yaml-v2ext.md).
 
