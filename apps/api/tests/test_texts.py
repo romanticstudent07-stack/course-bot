@@ -6,6 +6,7 @@ first-launch есть в legal.json, загрузчик отклоняет пл�
 GET 200 без notes, 404, bulk texts + missing, CHECK на tone.
 Очистка: TRUNCATE consent_events, text_registry — consent_events ссылается на text_registry (FK, 0004).
 1e-2: B4 + 4 экрана после pid, legal + оферта; версия обоих seed — 0.2.0.
+0024: CHECK tone с dry.
 """
 from __future__ import annotations
 
@@ -38,6 +39,7 @@ MIRROR_SCHEMA = (
     REPO_ROOT / "docs" / "architecture" / "build" / "config-schemas" / "text_registry.schema.json"
 )
 MIGRATION_0003 = next((API_DIR / "migrations" / "versions").glob("*0003_text_registry*.py"))
+MIGRATION_0024 = next((API_DIR / "migrations" / "versions").glob("*0024_tone_dry*.py"))
 B4_KEYS = {
     "B4.onb_welcome",
     "B4.onb_age_gate",
@@ -80,7 +82,6 @@ def _write_seed(path: Path, entries: list[dict]) -> None:
 # ====================== без БД ======================
 
 
-@pytest.mark.xfail(reason="зеркало Р-8 (dry) придёт sync #425; xfail снять в задаче CHECK dry", strict=False)
 def test_schema_copy_equals_mirror():
     assert _read_json(SCHEMA_PATH) == _read_json(MIRROR_SCHEMA)
 
@@ -97,6 +98,17 @@ def test_migration_check_uses_key_pattern():
     spec.loader.exec_module(module)
     assert KEY_PATTERN in " ".join(module.DDL)
     assert module.down_revision == "0002_tg_user_registry"
+
+
+def test_migration_0024_tones_equal_schema():
+    spec = importlib.util.spec_from_file_location("mig_0024_tone_dry", MIGRATION_0024)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    schema = _read_json(SCHEMA_PATH)
+    assert list(module.TONES) == schema["$defs"]["entry"]["properties"]["tone"]["enum"]
+    assert module.revision == "0024_tone_dry"
+    assert module.down_revision == "0023_pause_reschedule_grant"
 
 
 def test_b4_seed_passes_schema():
@@ -307,3 +319,23 @@ def test_check_rejects_bad_tone(text_engine):
                     "VALUES ('B4.onb_loud', 'loud', 'pre-legal-review', '[ЗАГЛУШКА] x', '0.1.0')"
                 )
             )
+
+
+def test_check_accepts_dry(text_engine):
+    # Строку с dry удаляем в конце теста: downgrade 0024 при ней падает (так задумано),
+    # а тесты других файлов откатывают миграции в teardown.
+    try:
+        with text_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO text_registry (key, tone, legal_status, text, registry_version) "
+                    "VALUES ('B4.onb_dry', 'dry', 'pre-legal-review', '[ЗАГЛУШКА] x', '0.1.0')"
+                )
+            )
+        with text_engine.connect() as conn:
+            tone = conn.execute(
+                text("SELECT tone FROM text_registry WHERE key = 'B4.onb_dry'")
+            ).scalar_one()
+        assert tone == "dry"
+    finally:
+        _truncate(text_engine)
