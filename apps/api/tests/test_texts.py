@@ -322,15 +322,20 @@ def test_check_rejects_bad_tone(text_engine):
 
 
 def test_check_accepts_dry(text_engine):
-    with text_engine.begin() as conn:
-        conn.execute(
-            text(
-                "INSERT INTO text_registry (key, tone, legal_status, text, registry_version) "
-                "VALUES ('B4.onb_dry', 'dry', 'pre-legal-review', '[ЗАГЛУШКА] x', '0.1.0')"
+    # Строку с dry удаляем в конце теста: downgrade 0024 при ней падает (так задумано),
+    # а тесты других файлов откатывают миграции в teardown.
+    try:
+        with text_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO text_registry (key, tone, legal_status, text, registry_version) "
+                    "VALUES ('B4.onb_dry', 'dry', 'pre-legal-review', '[ЗАГЛУШКА] x', '0.1.0')"
+                )
             )
-        )
-    with text_engine.connect() as conn:
-        tone = conn.execute(
-            text("SELECT tone FROM text_registry WHERE key = 'B4.onb_dry'")
-        ).scalar_one()
-    assert tone == "dry"
+        with text_engine.connect() as conn:
+            tone = conn.execute(
+                text("SELECT tone FROM text_registry WHERE key = 'B4.onb_dry'")
+            ).scalar_one()
+        assert tone == "dry"
+    finally:
+        _truncate(text_engine)
