@@ -63,6 +63,8 @@
 - OVERRIDES (коммент #354): в таблице OVERRIDES.md нет строк AD-03…AD-05; у AD-05 в YAML нет поля status — цикл DOCS (У14), не docs-пакет [ШТАБ-тех].
 - R344 в каноне (14-data-durability.md:279, I4-wave-d.md:680 covers) — пометить при ближайшей правке DOCS (R-2026-12-03 §5).
 
+- Канон DOCS после Б3 (из ПЕРЕДАЧИ 20.12): D-26 summary vs research — не проверено; б4 (14-data); D-42 (03); D-41 (не DOCS); D-9 Б14 + R327/AD-12 (R327 в 14-data, I1, README); D-26/D-33 тела (day.py); D-34 34.1 (разделы Р-8); D-35 команды доступа (в RG/17-01 нет); D-39 ключ; «вне пачки»: 0-Б Yandex vs Р-9, Ит.3 notifications vs Р-6, onb.* vs Р-8.
+
 ## 9. Кандидаты DEFECTS
 - Список «как в разделе 2 от 11.11» — текста у ШТАБа нет; восстановить из окон Автора, если найдётся.
 - Внесено в DEFECTS 18.12 (docs-pack-1812-к): D-44 гонка лестницы, D-45 tz DEFAULT, D-46 bot-i3 §8 (1), D-47 write_via_bot_flow, D-48 topic_bindings, D-49 support_questions при erasure.
