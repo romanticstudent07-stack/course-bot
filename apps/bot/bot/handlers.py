@@ -9,6 +9,8 @@ bot-access-1 (Р-2): при config.access_enabled /start сначала смот
 (bot/access.py, только чтение): granted → как раньше; pending → PENDING; пауза → LOCKED;
 иначе → PROMPT. /start — не заявка и не попытка. Меню-кнопку Mini App ставит только при
 granted или выключенной функции. Ошибка БД → TRY_LATER.
+
+Непонятный ввод (В1 = А) — answer_unknown; build_fallback_router — только при выключенном доступе.
 """
 from __future__ import annotations
 
@@ -41,6 +43,23 @@ def webapp_keyboard(webapp_url: str) -> InlineKeyboardMarkup:
 
 def menu_button(webapp_url: str) -> MenuButtonWebApp:
     return MenuButtonWebApp(text=texts.MINIAPP_BUTTON, web_app=WebAppInfo(url=webapp_url))
+
+
+async def answer_unknown(message: Message, config: BotConfig) -> None:
+    """Подсказка + inline-кнопка Mini App; без WEBAPP_URL — тишина."""
+    if not config.webapp_enabled:
+        return
+    await message.answer(texts.UNKNOWN_INPUT, reply_markup=webapp_keyboard(config.webapp_url))
+
+
+def build_fallback_router(config: BotConfig) -> Router:
+    router = Router(name="fallback")
+
+    @router.message(F.chat.type == "private")
+    async def on_unknown(message: Message) -> None:
+        await answer_unknown(message, config)
+
+    return router
 
 
 def build_router(config: BotConfig, connect=None) -> Router:

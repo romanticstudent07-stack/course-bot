@@ -116,3 +116,26 @@ def test_wait_until_no_webhook_polls_until_cleared(monkeypatch):
     asyncio.run(bot_app.wait_until_no_webhook(bot, recheck_seconds=7))
     assert sleeps == [7]
     assert bot.get_webhook_info.await_count == 2
+
+
+def _text_update(chat_type: str = "private") -> Update:
+    update = _start_update(chat_type)
+    return update.model_copy(update={"message": update.message.model_copy(update={"text": "привет"})})
+
+
+def test_unknown_input_private_hints_with_button():
+    calls = asyncio.run(_feed(make_config(), _text_update()))
+    sends = [c for c in calls if isinstance(c, SendMessage)]
+    assert len(sends) == 1 and sends[0].text == texts.UNKNOWN_INPUT
+    assert sends[0].reply_markup.inline_keyboard[0][0].web_app.url == WEBAPP
+    assert not [c for c in calls if isinstance(c, SetChatMenuButton)]
+
+
+def test_unknown_input_without_webapp_url_is_silent():
+    calls = asyncio.run(_feed(make_config(webapp_url=""), _text_update()))
+    assert calls == []
+
+
+def test_unknown_input_in_group_is_ignored():
+    calls = asyncio.run(_feed(make_config(), _text_update(chat_type="supergroup")))
+    assert calls == []

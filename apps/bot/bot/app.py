@@ -26,6 +26,7 @@ BOT_DATABASE_URL пуст → воркер не запускается (WARNING)
 Рестарт по промокоду (bot-restart-1, bot/restart_handlers.py): роутер кнопок «rst:…» подключается в той же
 ветке config.access_enabled перед роутером доступа, своего WARNING не пишет, личку не ловит
 (заявка — on_private в bot/access_handlers.py).
+При выключенном доступе последним подключается fallback-роутер (bot/handlers.py): непонятный ввод в личке.
 Паузы (bot-pause-1, Р-6а): роутер кнопок «pse:…» (bot/pause_handlers.py) подключается в той же ветке
 config.access_enabled сразу перед роутером доступа (после рестарта), своего WARNING не пишет, личку не ловит.
 Наблюдатель пауз (bot/pause_watch.py) — фоновая задача раз в 60 с, только при config.access_enabled,
@@ -53,7 +54,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.types import MenuButtonDefault
 
 from bot.config import BotConfig
-from bot.handlers import build_router, menu_button
+from bot.handlers import build_fallback_router, build_router, menu_button
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +99,7 @@ def build_dispatcher(config: BotConfig, connect=None) -> Dispatcher:
         logger.warning(
             "Доступ по промокоду выключен: не заданы %s", ", ".join(config.access_missing_vars())
         )
+        dp.include_router(build_fallback_router(config))
 
     @dp.startup()
     async def _on_startup(bot: Bot) -> None:
