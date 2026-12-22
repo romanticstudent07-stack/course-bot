@@ -566,3 +566,18 @@
 - **Статус:** открыт. **Решение:** отказ с кодом по канону — отдельная задача.
 
 <!-- следующие записи: новые — с D-51 -->
+
+### Закрыто 22.12: D-38, D-47 — из DEFECTS-FOUND без изменений
+
+## D-38. Контракт не знает 403 ACCESS_NOT_GRANTED и status no_access (Р-2)
+- **Файл архитектуры (зеркало):** `docs/architecture/build/miniapp-api-contract.yaml`.
+- **Файл реализации:** `apps/api/app/routers/onboarding.py`.
+- **Статус:** открыт. Источник: api-access-1, 23.10.
+- **Суть расхождения:** build/miniapp-api-contract.yaml не знает 403 ACCESS_NOT_GRANTED (first-launch) и status no_access (Р-2).
+- **Предлагаемое решение:** правка DOCS вместе с D-22.
+- **Ждём решения Автора:** нет.
+
+## D-47. write_via_bot_flow: I4 §5 (пишет участник) против P8 §8.8 (пишет Автор)
+- **Файлы:** docs/research/bot-i3-3.md §9.
+- **Суть:** I4 §5 write_via_bot_flow — пишет участник; P8 §8.8 — пишет Автор.
+- **Статус:** открыт. **Решение:** правка канона DOCS (SHTAB-DEBTS-2 §8).
