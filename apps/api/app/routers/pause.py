@@ -536,7 +536,12 @@ def request_pause(
     # 4) границы
     state = _state(session, pid)
     tz = state.tz if state is not None else None
-    start_at, end_at = _bounds(now, tz, days)
+    try:
+        start_at, end_at = _bounds(now, tz, days)
+    except ValueError as exc:
+        # D-50: перевод часов в полночь — отказ и новое подтверждение (R-2026-11-21)
+        logger.warning("pause/request: границы не считаны (%s)", type(exc).__name__)
+        raise _released(session, _refused(REFUSAL_START_DATE_PASSED)) from None
     if start_at.astimezone(day_clock.zone(tz)).date() != start_date:
         # дата не сдвигается молча (R-2026-11-21): отказ и новое подтверждение
         raise _released(session, _refused(REFUSAL_START_DATE_PASSED))

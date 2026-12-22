@@ -19,7 +19,7 @@ tick(engine, now) → TickResult(closed, skipped):
      ни ключа, ни life_op, ни day_closed.
   2. Каждый pid — отдельная транзакция под lock_participant (lock_timeout 5 с): состояние
      читается заново и фильтр п. 1 (включая флаги) + is_overdue проверяются снова
-     (У3: sleeping, muted, erased, пауза, блок → пропуск).
+     (У3: sleeping, erased, пауза, блок → пропуск).
   3. «Проектор догнал pid»: нет событий pid с id больше checkpoint (курсор по pid, как в
      projector._SELECT_BATCH). Есть — пропуск: отчёт, принятый до 00:00, не теряется.
   4. Есть ключ day_done или day_close по D → пропуск.
