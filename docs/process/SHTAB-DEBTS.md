@@ -72,10 +72,10 @@
 - [закрыт 22.12: STATE и D-38, D-47 — #439; D-5 — #442; Б4 — docs/research/canon-audit-3.md; алерт — Г1; П.8 — PLAN п.16; 19.12-б — ярлык Р5] Пакет Г, часть 2 (сделано #437: STATE, PLAN п.13, В1; остальное открыто): STATE #417–#427; PLAN ✅ п.13/api-i3-2 (если поток А подтвердит); В1 в DECISIONS; D-47, D-5, D-38 → ARCHIVE; Б4 + 2 долга (алерт, П.8); урок 19.12-б (+ размер файла окна, З4) — текста у ШТАБа нет, взять у Автора.
 
 ## 3. Не проверено ШТАБом
-- Хвост normative/I2-wave-b.md (ci_checks_i2, audit_additions_i2, risk_registry_additions_i2); 03 §3.6–3.7 (для reissue_day).
-- B17-admin-panel-patch.md прочитан ШТАБом не целиком (обрыв ≈ 10 000 токенов; three_pause_indicators виден).
-- Блоки 03, 10-01, 10-02, DIVISION.md, 14-data-durability.md — по навигации со слов окна ПРОЕКТИРОВЩИКА 26.11, ШТАБом не сверены; 10-04 и 10-05 — сверены @f864913.
-- #357: old_value AD-07 в OVERRIDES.yaml против текущего текста E2 errata — не сверено.
+- [22.12: перед карточкой reissue_day, до выката не долг — К-5] Хвост normative/I2-wave-b.md (ci_checks_i2, audit_additions_i2, risk_registry_additions_i2); 03 §3.6–3.7 (для reissue_day).
+- [22.12: → PLAN п.16 — К-5] B17-admin-panel-patch.md прочитан ШТАБом не целиком (обрыв ≈ 10 000 токенов; three_pause_indicators виден).
+- [снят 22.12: сверка при задаче блока — К-5] Блоки 03, 10-01, 10-02, DIVISION.md, 14-data-durability.md — по навигации со слов окна ПРОЕКТИРОВЩИКА 26.11, ШТАБом не сверены; 10-04 и 10-05 — сверены @f864913.
+- [закрыт 22.12: old_value AD-07 = errata-unified.md:164, врезка :22 — скрипт Git Bash @9c956ba] #357: old_value AD-07 в OVERRIDES.yaml против текущего текста E2 errata — не сверено.
 
 ## 4. Открыто до 0-Б
 - wellbeing_code (152-ФЗ ст. 10); C1 — юрист; тексты подписей карточки; Б10 открыт (иной код статуса показываем кодом).
