@@ -69,16 +69,16 @@
 14. /refund — учётная операция + hard-confirm, без PSP (после ядра Панели). К или А 1, Р 1.
 15. «Открыть материал» — ссылка на пост внешнего канала. К 1.
 Г. Итерация 6 (Панель Автора)
-16. Исследование: 34 команды, связь с backend, hard-confirm, роли. И 2, D 1.
+16. Исследование: 34 команды, связь с backend, hard-confirm, роли. И 2, D 1. Из DEBTS 22.12: возврат лимита при отмене авто-паузы (02 П.8).
 17. Ядро: whitelist админов, role_capability_matrix, admin_action_log, hard_confirm_phrases. А 1, Р 1.
 18. Команды группами (доступ и участники; дни и жизни; паузы и /block /unblock через sleeping; тексты и рассылки; отчёты). А 3–5 или часть К.
 19. Дашборд владельца, palette. К или А 1.
 Д. Ядро до 0-Б
 20. Паузы Р-6а + выход из sleeping. А 1. — паузы ✅ (#250–#259, #367–#377); выход из sleeping — revive Автора #245, #247
 21. Red Flags (60 с в sleeping, author_pause, экстренные контакты). А 1, Р 1.
-22. Erasure с cooling-off 14 дней + GRANT tombstone проектору; при отзыве согласия стираются onboarding_form и measurements_log (решение Автора 07.11 «п.2 — да»; требования — карточка api-i3-2). А 1, Р 1.
+22. Erasure с cooling-off 14 дней + GRANT tombstone проектору; при отзыве согласия стираются onboarding_form и measurements_log (решение Автора 07.11 «п.2 — да»; требования — карточка api-i3-2). А 1, Р 1. Из DEBTS-2 22.12: охватить security_events.pid (FK нет); срок хранения и GC — решить.
 23. Выгрузка данных участнику (export worker). А 1.
-24. session_jwt (Р-12) + TTL 1 ч при /refund, /erasure_*. А 1, Р 1. — session_jwt ✅ #333, #339, #344, #394; TTL при /refund, /erasure_* — маршрутов нет
+24. session_jwt (Р-12) + TTL 1 ч при /refund, /erasure_*. А 1, Р 1. — session_jwt ✅ #333, #339, #344, #394; TTL при /refund, /erasure_* — маршрутов нет; остаток D-7 — DEFECTS-FOUND D-7 «Остаётся открытым» (22.12)
 25. Долги пачками: D-43…D-48, D-a…D-h, ответы серверу 30.10 №2 №5, DECISIONS В2, docstring projector «часы», хвосты api-3 (ниже). К 2–3.
 26. Живые сессии по итерациям. С 1 на итерацию.
 Е. 0-Б (январь)
