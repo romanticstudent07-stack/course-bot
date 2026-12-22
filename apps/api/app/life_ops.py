@@ -86,6 +86,8 @@ _CANDIDATES = text(
       AND author_pause_reason IS NULL
       AND day_no IS NOT NULL
       AND day_started_at IS NOT NULL
+      AND lives BETWEEN 1 AND 3
+      AND missed_streak >= 0
       AND NOT (status_flags && CAST(:flags AS text[]))
     ORDER BY day_started_at, pid
     """
