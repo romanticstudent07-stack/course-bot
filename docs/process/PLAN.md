@@ -79,7 +79,7 @@
 22. Erasure с cooling-off 14 дней + GRANT tombstone проектору; при отзыве согласия стираются onboarding_form и measurements_log (решение Автора 07.11 «п.2 — да»; требования — карточка api-i3-2). А 1, Р 1. Из DEBTS-2 22.12: охватить security_events.pid (FK нет); срок хранения и GC — решить.
 23. Выгрузка данных участнику (export worker). А 1.
 24. session_jwt (Р-12) + TTL 1 ч при /refund, /erasure_*. А 1, Р 1. — session_jwt ✅ #333, #339, #344, #394; TTL при /refund, /erasure_* — маршрутов нет; остаток D-7 — DEFECTS-FOUND D-7 «Остаётся открытым» (22.12)
-25. Долги пачками: D-43…D-48, D-a…D-h, ответы серверу 30.10 №2 №5, DECISIONS В2, docstring projector «часы», хвосты api-3 (ниже). К 2–3.
+25. Долги пачками: D-43…D-48, D-a…D-h, ответы серверу 30.10 №2 №5, DECISIONS В2 ✅ 22.12 (решение — DECISIONS:32 «activity-1 отложена (D-42)», метка — снимок docs/history/DECISIONS-41627ee.md:28), docstring projector «часы», хвосты api-3 (ниже). К 2–3.
 26. Живые сессии по итерациям. С 1 на итерацию.
 Е. 0-Б (январь)
 27. Timeweb: тарифы, DPA, PITR, WORM → юристу. Автор + И 1.
