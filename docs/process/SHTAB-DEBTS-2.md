@@ -50,22 +50,10 @@
 - REVIVE_USER (apps/bot/bot/texts.py:272) — «[заглушка]», текст Автора к 0-Б (вместе с текстами SHTAB-DEBTS §4).
 
 ## 8. DOCS-пакет (репо DOCS-course-bot)
-- 3 правки miniapp-screens.md; iter3-2 §4 п.3, п.6, п.9, №14.
-- 06 §6.2 и YAML invocation: убрать «/card @username» (против Р-15).
-- 06 §6.5: одна карточка, автоудаление через 24 ч — вне пачки bot-i3.
-- RG (build/bot-commands-registry.yaml): /card роль moderator не определена.
-- 3 правки из docs/research/bot-i3-3.md §8 (в): 04 §4.6, 09 ×2 (подпись Р-15); в Р-15 «В каноне устарело» дописать «04 §4.6, 09 author_channel»; I4 §8 E2 support_thread per participant — по Р-19 тема одна.
-- Правки DOCS по bot-sup-1 — состав в карточке bot-sup-1 (ШТАБом не сверен).
-- Р-20: «платный рестарт» → рестарт по промокоду — 02 §2.4 («разблокировка — повторный доступ по промокоду (Р-1/Р-2)»), §2.9, П.8, YAML (unblock: paid_restart, renews, survives), debt/02-C3; имя restart_paid не переименовывать.
-- Р-6а (15.11): шапка 02 — «год» паузы = годовой цикл с 00:00 первого дня задания; П.8 снова в силе.
-- RG: команда revive (бот, рабочая группа, owner, hard_confirm) — добавить в T7, итог 35 команд (план конвейера); hard_confirm у /pause_author — сверить реестр с I2.
-- R-2026-11-26: 10-05 §1–§3 и §8 (НАБОР, Р96, Menu Button commands, лестница Р88) и 10-04 «Транспорт», Р84 — навигация участника в Mini App (нижняя панель, «Меню»), бот — /start, уведомления, кнопка Mini App; 14-data-durability строки 141, 356 — конфликт снят; miniapp-screens.md — экран «Меню», /paused (две полосы, вариант А), «Помощь» в «Меню».
-- OVERRIDES (коммент #354): в таблице OVERRIDES.md нет строк AD-03…AD-05; у AD-05 в YAML нет поля status — цикл DOCS (У14), не docs-пакет [ШТАБ-тех].
-- R344 в каноне (14-data-durability.md:279, I4-wave-d.md:680 covers) — пометить при ближайшей правке DOCS (R-2026-12-03 §5).
-
-- Канон DOCS после Б3 (из ПЕРЕДАЧИ 20.12): D-26 summary vs research — не проверено; б4 (14-data); D-42 (03); D-41 (не DOCS); D-9 Б14 + R327/AD-12 (R327 в 14-data, I1, README); D-26/D-33 тела (day.py); D-34 34.1 (разделы Р-8); D-35 команды доступа (в RG/17-01 нет); D-39 ключ; «вне пачки»: 0-Б Yandex vs Р-9, Ит.3 notifications vs Р-6, onb.* vs Р-8.
+- Закрыт 22.12: DOCS #39, #40 → sync #435, #436; остальное внесено Б1–Б3 (сверка ШТАБа 22.12 по course-bot@babe331, DOCS@610b04e и 286536b).
 
 ## 9. Кандидаты DEFECTS
+- Канон DOCS после Б3 (из ПЕРЕДАЧИ 20.12): D-26 summary vs research — не проверено; б4 (14-data); D-42 (03); D-41 (не DOCS); D-9 Б14 + R327/AD-12 (R327 в 14-data, I1, README); D-26/D-33 тела (day.py); D-34 34.1 (разделы Р-8); D-35 команды доступа (в RG/17-01 нет); D-39 ключ; «вне пачки»: 0-Б Yandex vs Р-9, Ит.3 notifications vs Р-6, onb.* vs Р-8.
 - Список «как в разделе 2 от 11.11» — текста у ШТАБа нет; восстановить из окон Автора, если найдётся.
 - Внесено в DEFECTS 18.12 (docs-pack-1812-к): D-44 гонка лестницы, D-45 tz DEFAULT, D-46 bot-i3 §8 (1), D-47 write_via_bot_flow, D-48 topic_bindings, D-49 support_questions при erasure.
 - bot-i3 §8 (2): RG /card role moderator — роль не определена (шапка P6).
