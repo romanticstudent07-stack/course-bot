@@ -43,9 +43,8 @@
 ## 7. Долг «тесты» и мелочи кода
 - Правило (урок 27.11-в): всё «в долг» из коммента PR — сразу строкой сюда, с номером PR.
 - #217 api-sup-1 — закрыт 19.12 (Git Bash @78842a4): выравнивание докстринга apps/api/main.py исправлено (fix/p7-melochi); READ COMMITTED — по коду (isolation_level и default_transaction_isolation в apps, infra нет), конфиг сервера не проверен.
-- security_events: будущее стирание участника должно охватить security_events.pid (FK нет); срок хранения и GC — решить.
 - Docstring pause.py — закрыт 19.12 (решил ШТАБ, К-5): текста долга нет в SHTAB-DEBTS и в выжимке 25.11 Автора (по всему репо не искали).
-- Три копии SQL «этап занят» / «конец прошлой паузы»: pause_ops.py:136, :147; projector.py:621, :631; routers/pause.py:160, :164 (Git Bash @c54faa1) — вынести в общий модуль или тест-сверка; КОДЕР. 19.12: условия WHERE совпадают (Git Bash @78842a4) — тест-сверка в fix/p7-melochi.
+- [закрыт 22.12: WHERE совпадают, тест-сверка #416 (7.1) — решил ШТАБ (К-5)] Три копии SQL «этап занят» / «конец прошлой паузы»: pause_ops.py:136, :147; projector.py:621, :631; routers/pause.py:160, :164 (Git Bash @c54faa1) — вынести в общий модуль или тест-сверка; КОДЕР. 19.12: условия WHERE совпадают (Git Bash @78842a4) — тест-сверка в fix/p7-melochi.
 - Ревью #253 (остаток): ValueError из pause_rules.pause_days в routers/pause.py _bounds (:452, вызов :539) — days вне 1..7 отсекает схема (:227); остаётся пояс с переводом часов в полночь: next_midnight даёт момент перехода, pause_days → ValueError, except только :780 (reschedule) → 500 (Git Bash @78842a4); затронутые пояса — не проверено; → DEFECTS D-50 (19.12), код отказа — по канону; лог pause_id — сверить.
 - REVIVE_USER (apps/bot/bot/texts.py:272) — «[заглушка]», текст Автора к 0-Б (вместе с текстами SHTAB-DEBTS §4).
 
