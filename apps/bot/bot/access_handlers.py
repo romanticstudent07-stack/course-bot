@@ -3,7 +3,7 @@
 - Личка: текст (не команда) от пользователя без доступа → заявка в админ-тему (bot/access.py);
   не текст и команды, кроме /start, → SEND_TEXT. /start — bot/handlers.py.
 - Личка, текст при вердикте NOTHING (granted): заявка на рестарт (bot/restart.py, bot-restart-1);
-  участник не eligible → тишина, как раньше. Не текст и команды при granted — тишина.
+  участник не eligible → answer_unknown. Непонятный ввод при granted — answer_unknown (В1 = А).
 - Кнопки «acc:g:<id>» / «acc:d:<id>»: только из админ-темы (WORK_GROUP_ID + ACCESS_ADMIN_TOPIC_ID)
   и от ACCESS_ADMIN_IDS; иначе answerCallbackQuery без текста + лог.
 - Команды /access_grant и /access_deny (Command учитывает @BotName): только из темы и от whitelist,
@@ -28,7 +28,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot import access, restart, texts
 from bot.config import BotConfig
-from bot.handlers import menu_button, webapp_keyboard
+from bot.handlers import answer_unknown, menu_button, webapp_keyboard
 
 logger = logging.getLogger(__name__)
 
@@ -191,7 +191,7 @@ def build_access_router(config: BotConfig, connect=None) -> Router:
                                         message.from_user.username)
                 kind, until = await _with_conn(lambda c: access.submit_request(
                     c, message.bot, config, uid, message.text, who, now))
-            else:  # не текст или команда: granted → ничего, иначе SEND_TEXT (раздел 7)
+            else:  # не текст или команда: granted → answer_unknown, иначе SEND_TEXT (раздел 7)
                 verdict = await _with_conn(lambda c: access.read_state(c, uid, now))
                 kind, until = (access.NOTHING if verdict.kind == access.NOTHING else access.SEND_TEXT), None
         except Exception as exc:  # noqa: BLE001
@@ -207,6 +207,11 @@ def build_access_router(config: BotConfig, connect=None) -> Router:
             text = restart.user_text_for(code)
             if text:
                 await message.answer(text)
+            else:
+                await answer_unknown(message, config)
+            return
+        if kind == access.NOTHING:  # granted: не текст или команда
+            await answer_unknown(message, config)
             return
         text = access.user_text_for(kind, until)
         if text:

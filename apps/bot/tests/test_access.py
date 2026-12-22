@@ -494,3 +494,28 @@ def test_connect_lock_timeout_argument(monkeypatch):
     asyncio.run(access.connect("postgresql://x/y"))
     assert fake.await_args == call("postgresql://x/y", autocommit=True, connect_timeout=10,
                                    options="-c lock_timeout=10s")
+
+
+# --- bot-unknown-1: непонятный ввод при granted (В1 = А) ---
+
+def _granted_sends(update, config=None):
+    calls = asyncio.run(_feed(config or cfg(), update, db(("granted", 0, None, 1))))
+    return [c for c in calls if isinstance(c, SendMessage)]
+
+
+def test_granted_sticker_unknown_input_with_button():
+    sends = _granted_sends(_private(sticker=True))
+    assert [s.text for s in sends] == [texts.UNKNOWN_INPUT]
+    assert sends[0].reply_markup.inline_keyboard[0][0].web_app.url == WEBAPP
+
+
+def test_granted_command_unknown_input():
+    assert [s.text for s in _granted_sends(_private("/help"))] == [texts.UNKNOWN_INPUT]
+
+
+def test_granted_text_not_eligible_for_restart_unknown_input():
+    assert [s.text for s in _granted_sends(_private("привет"))] == [texts.UNKNOWN_INPUT]
+
+
+def test_granted_text_without_webapp_url_is_silent():
+    assert _granted_sends(_private("привет"), cfg(webapp_url="")) == []
