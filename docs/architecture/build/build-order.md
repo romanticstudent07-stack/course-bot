@@ -143,7 +143,7 @@ contains: [4 уровня сборки, 6 итераций Mini App-first, boot-
 
 ### Итерация 3 — Чек-Ап и Карточка (2 недели)
 
-**Mini App:** `me.card`, `me.consents`, `me.change-map`, `me.settings-notifications`.
+**Mini App:** `me.card`, `me.consents`, `me.change-map`; настроек уведомлений нет (Р-6).
 **Bot:** `/card <@user>` для владельца в Рабочей группе.
 **Backend:** генерация Карточки на лету, аудит `privacy_audit_log`.
 
