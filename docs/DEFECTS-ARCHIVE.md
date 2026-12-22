@@ -581,3 +581,26 @@
 - **Файлы:** docs/research/bot-i3-3.md §9.
 - **Суть:** I4 §5 write_via_bot_flow — пишет участник; P8 §8.8 — пишет Автор.
 - **Статус:** открыт. **Решение:** правка канона DOCS (SHTAB-DEBTS-2 §8).
+
+### Закрыто 22.12: D-5 — зеркало build/build-order.md:27 уже «Cloudflare Tunnel неприменим (course-bot D-5)» (Git Bash @5364eee)
+
+## D-5. Публичный вход: Cloudflare Tunnel неприменим
+
+- **Файл архитектуры (зеркало):** `build/build-order.md` (Итерация 0-А: «публичный
+  HTTPS через Cloudflare Tunnel», шаг 1 «`cloudflared` установлен», шаг 3
+  «именованный туннель», ссылка на `infra/CLOUDFLARE-TUNNEL.md`).
+- **Файлы реализации:** `infra/README.md`, `infra/CLOUDFLARE-TUNNEL.md`,
+  `infra/SERVER-IRONCLAD.md`.
+- **Суть расхождения:** зеркало предполагает Cloudflare Tunnel как вход. Факты
+  (проверены Автором на IRONCLAD 24.09.2026):
+  - Cloudflare Tunnel из РФ нестабилен: ~2200 обрывов за месяц;
+  - на сервере работает служба `cloudflared` чужого проекта maxmover —
+    `cloudflared service install` для course-bot с ней конфликтует; её не трогать;
+  - dev-вход — Tailscale serve (только tailnet, только Автор);
+  - прод / внешние тестировщики — позже: российский VPS как вход, туннель
+    дом→VPS через autossh или WireGuard (не Tailscale: из РФ блокируются его
+    админка и логин).
+- **Сделано здесь:** — `docs/DEFECTS-ARCHIVE.md`, «D-5 (закрытые части, 04.10)».
+- **Предлагаемое решение:** в DOCS-course-bot поправить `build/build-order.md`
+  (вход Итерации 0-А и ссылку на `infra/CLOUDFLARE-TUNNEL.md`).
+- **Ждём решения Автора:** нет — провайдер Timeweb Cloud (Р-9, 18.10); правка build-order — в DOCS.
