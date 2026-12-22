@@ -39,6 +39,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from app.day_keys import dsa
 
 logger = logging.getLogger("app.day_clock")
+# D-29: WARNING о плохом поясе — один раз на имя за процесс (не больше _WARNED_TZ_MAX имён)
+_WARNED_TZ: set[object] = set()
+_WARNED_TZ_MAX = 256
 
 ACTIVATION_TIME = time(4, 0)  # кнопки дня активны с 04:00 по поясу
 DEADLINE_TIME = time(0, 0)  # дедлайн — 00:00 следующих суток после активации
@@ -87,7 +90,10 @@ def zone(tz_name: str | None) -> ZoneInfo:
             pass
     # Строка пояса приходит от клиента — в лог не больше 64 символов (ревью #111, Н9).
     shown = tz_name[:64] if isinstance(tz_name, str) else tz_name
-    logger.warning("day_clock: bad timezone %r, using %s", shown, DEFAULT_TZ)
+    if shown not in _WARNED_TZ:
+        if len(_WARNED_TZ) < _WARNED_TZ_MAX:
+            _WARNED_TZ.add(shown)
+        logger.warning("day_clock: bad timezone %r, using %s", shown, DEFAULT_TZ)
     return ZoneInfo(DEFAULT_TZ)
 
 

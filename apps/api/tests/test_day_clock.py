@@ -361,3 +361,15 @@ def test_n1_havana_repeated_midnight_first_occurrence():
     second_pass = datetime(2026, 11, 1, 5, 30, tzinfo=UTC)
     assert last_midnight(second_pass, HAVANA).astimezone(UTC) == first
     assert last_midnight(second_pass.astimezone(zone(HAVANA)), HAVANA).astimezone(UTC) == first
+
+
+def test_bad_timezone_warns_once_d29(caplog):
+    import logging
+
+    from app import day_clock
+
+    day_clock._WARNED_TZ.discard("Bad/Zone-D29")
+    caplog.set_level(logging.WARNING, logger="app.day_clock")
+    day_clock.zone("Bad/Zone-D29")
+    day_clock.zone("Bad/Zone-D29")
+    assert sum("bad timezone" in r.getMessage() for r in caplog.records) == 1
