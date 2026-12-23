@@ -1,13 +1,13 @@
 # ============================================================
-# build/bot-commands-registry.yaml — реестр 35 команд бота (Б17; −/view_photos Р-3, +/revive Р-20)
+# build/bot-commands-registry.yaml — реестр 37 команд бота (Б17; −/view_photos Р-3, +/revive Р-20, +/access_grant +/access_deny Р-2)
 # Источник истины: architecture/normative/B17-admin-panel-patch.md
-# Каноническое число — 35 (−/view_photos Р-3; +/revive Р-20) (см. appendix/C-registries.md, раздел 5).
+# Каноническое число — 37 (−/view_photos Р-3; +/revive Р-20; +/access_grant, /access_deny Р-2) (см. appendix/C-registries.md, раздел 5).
 # Патч Б17 в двух местах пишет 25 — RISK-L-22, ждёт решения Автора.
 # ============================================================
 
 version: "1.0-skeleton"
 source: "Б17 + appendix/C-registries.md#5"
-total_declared: 35   # −/view_photos Р-3 (17.10); +/revive Р-20 (15.11.2026)
+total_declared: 37   # −/view_photos Р-3 (17.10); +/revive Р-20 (15.11.2026)
 total_declared_conflict: 25   # RISK-L-22
 
 # ЗАКРЫТО решением Автора Р-3 (17.10.2026): /view_photos убрана, фото участников нет,
@@ -22,7 +22,7 @@ dangling_command:
 
 groups:
 
-  # ---------------- 5.1. Жизненный цикл (8) ----------------
+  # ---------------- 5.1. Жизненный цикл (9) ----------------
   lifecycle:
     - name: "/start"
       role: any
@@ -240,4 +240,19 @@ groups:
       audit_layer: base
       surface: work_group_reply
 
-# Итого: 9 + 5 + 3 + 6 + 3 + 9 = 35 (−/view_photos Р-3; +/revive Р-20)
+  # ---------------- 5.7. Доступ (2; Р-2, course-bot D-35) ----------------
+  access:
+    - name: "/access_grant"
+      role: owner
+      hard_confirm: false
+      audit_layer: base
+      surface: work_group_reply
+      note: "Р-2: reply на заявку в админ-теме Рабочей группы (ACCESS_ADMIN_TOPIC_ID); только белый список ACCESS_ADMIN_IDS; status → granted. Кнопка [Выдать доступ] — то же действие"
+    - name: "/access_deny"
+      role: owner
+      hard_confirm: false
+      audit_layer: base
+      surface: work_group_reply
+      note: "Р-2: reply на заявку в админ-теме; белый список; status → denied, deny_count + 1; при deny_count ≥ ACCESS_MAX_DENIES — пауза ACCESS_LOCK_HOURS. Кнопка [Запретить] — то же действие"
+
+# Итого: 9 + 5 + 3 + 6 + 3 + 9 + 2 = 37 (−/view_photos Р-3; +/revive Р-20; +2 доступа Р-2)
