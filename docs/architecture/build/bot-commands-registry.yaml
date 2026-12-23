@@ -7,7 +7,7 @@
 
 version: "1.0-skeleton"
 source: "Б17 + appendix/C-registries.md#5"
-total_declared: 37   # −/view_photos Р-3 (17.10); +/revive Р-20 (15.11.2026)
+total_declared: 37   # −/view_photos Р-3 (17.10); +/revive Р-20 (15.11.2026); +/access_grant, /access_deny Р-2
 total_declared_conflict: 25   # RISK-L-22
 
 # ЗАКРЫТО решением Автора Р-3 (17.10.2026): /view_photos убрана, фото участников нет,
