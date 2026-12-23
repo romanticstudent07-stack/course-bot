@@ -116,7 +116,7 @@ Telegram-курс личной трансформации: Mini App + бот + b
   API в `participant_state` не пишет никогда.
 - Проектор: `PROJECTOR_VERSION = 10`; список kinds — docstring `app/projector.py`.
 - Бот ходит в БД под ролью `app_bot` (0009 и далее, права колоночные — docstring миграций): outbox (доставка, 0009), access_grants (Р-2, 0010), reflections_log (0011), карточка /card (0013, 0014), support_questions (0017), события и ключи пауз (0018, 0020, 0021), life_writeoffs (0019), participant_pauses — SELECT (0021).
-- Миграции: от `0001_init` до `0023` (#370; последняя — в `docs/STATE.md`).
+- Миграции: от `0001_init` до `0024` (#427; последняя — в `docs/STATE.md`).
   Таблиц в public (без alembic_version) — по `apps/api/tests/expected_tables.txt` (число здесь не ведём).
   `tg_user_registry`: pid uuid PK, tg_user_id bigint (>0), short_no bigint identity UNIQUE,
   created_via text (= 'mini_app_first_launch'), created_at timestamptz, tombstoned_at timestamptz;
@@ -150,7 +150,7 @@ Telegram-курс личной трансформации: Mini App + бот + b
 
 Решённое — docs/decisions/DECISIONS.md (перекрывает docs/architecture/**; полный текст — R-2026-10-*.md).
 Открыто: план Б по Telegram в РФ (Р-11: зарубежный бот-слой + уведомление РКН, 152-ФЗ — юристу);
-модель авторизации к проду — механизм продления `session_jwt` (D-9, Р-12); PITR у Timeweb
+PITR у Timeweb
 и достаточность 30 дней хранения бэкапов — к 0-Б и юристу (Р-13); три несовместимости Б17;
 роли `finance` и `moderator`.
 Блокеры B-1 (rate-limit), B-2 (согласия до создания pid) и B-3 (роли/GRANT БД) закрыты
