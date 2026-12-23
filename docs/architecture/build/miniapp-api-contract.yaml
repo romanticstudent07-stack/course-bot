@@ -110,6 +110,59 @@ components:
         expires_in: { type: integer, minimum: 1, description: "Секунд до exp по часам сервера; клиент считает от него, а не от своих часов (R-2026-11-29 §3 п.2)" }
         api_version: { type: string, example: "v1", description: "Константа v1 (Ш-22)" }
 
+    DayMark:
+      type: object
+      required: [block_id, value]
+      description: "course-bot day.py: DayMarkIn и DayMarkOut"
+      properties:
+        block_id: { type: string, pattern: "^[a-z0-9_]{1,32}$" }
+        value: { type: string, enum: [done, not_done] }
+
+    DayBlock:
+      type: object
+      required: [block_id, title_key, help_key, critical, mark]
+      properties:
+        block_id: { type: string }
+        title_key: { type: string }
+        help_key: { type: string }
+        critical: { type: boolean }
+        mark: { enum: [done, not_done, null], description: "нет строки day_marks → null" }
+
+    DayCurrent:
+      type: object
+      required: [status, lives, test_entry]
+      description: |
+        Ответ GET /day/current (course-bot day.py, DayCurrentOut); незаданные поля не отдаются. Нет позиции (not_started, entering) — только status, lives, test_entry.
+        Статус при позиции: submitted → queued (до queued_until) → closed → open. queued: position, blocks, min_optional — null; reflection_required нет. queued_until не null только в queued.
+        buttons_active — окно open и не submitted; can_submit — open, окно open, все блоки отмечены. Время — в поясе участника.
+      properties:
+        status: { type: string, enum: [not_started, entering, open, submitted, queued, closed] }
+        lives: { type: integer }
+        test_entry: { type: boolean, description: "флаг DAY_TEST_ENTRY_ENABLED и нет позиции" }
+        position: { type: [object, "null"], required: [stage_no, module_no, day_no], properties: { stage_no: { type: integer }, module_no: { type: integer }, day_no: { type: integer } } }
+        day_started_at: { type: [string, "null"], format: date-time }
+        blocks: { type: [array, "null"], items: { $ref: "#/components/schemas/DayBlock" } }
+        min_optional: { type: [integer, "null"] }
+        can_submit: { type: [boolean, "null"] }
+        active_from: { type: [string, "null"], format: date-time }
+        deadline_at: { type: [string, "null"], format: date-time }
+        queued_until: { type: [string, "null"], format: date-time }
+        buttons_active: { type: [boolean, "null"] }
+        reflection_required: { type: boolean }
+
+    DayReportOut:
+      type: object
+      required: [verdict, queued]
+      properties:
+        verdict: { type: string, enum: [passed, not_passed, all_not_done] }
+        queued: { type: boolean, description: "всегда true" }
+
+    TestEnterOut:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [already, entering] }
+
   responses:
     Unauthorized:
       description: |
@@ -364,22 +417,58 @@ paths:
   # ---------------- Дневной модуль (Блок 3) ----------------
   /miniapp/v1/day/current:
     get:
-      summary: "Текущий день + чек-лист"
+      summary: "Текущий день + чек-лист (course-bot day.py, get_day_current); только typ=participant; только чтение"
+      responses:
+        "200": { description: "Состояние дня", content: { application/json: { schema: { $ref: "#/components/schemas/DayCurrent" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: "PARTICIPANT_NOT_FOUND" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { description: "SERVICE_UNAVAILABLE — ошибка БД; DAY_CONTENT_MISSING" }
 
   /miniapp/v1/day/report/submit:
     post:
       summary: "Отправить отчёт дня (повтор с тем же X-Client-Op-Id → тот же 200, course-bot D-26)"
-      parameters: [{ in: header, name: X-Client-Op-Id, required: true, schema: { type: string, format: uuid }}]
-      # TODO: request body, П-31 (day_counting: on_confirmed_db_write)
+      description: |
+        Только typ=participant; замок participant:pid, одна транзакция; время — сервера.
+        Повтор проверяется до проверок дня: тот же op и то же тело → 200 с прежним verdict без записи; другое тело → 409 IDEMPOTENCY_CONFLICT.
+        Повтор после срока ключа day_report → 409 IDEMPOTENCY_CONFLICT (course-bot D-26, В1 = А).
+        marks — каждый блок дня ровно один раз, иначе 422 MARKS_INCOMPLETE.
+        reflection — без NUL; в день рефлексии обязательна, после strip от 2 символов (иначе 422 REFLECTION_REQUIRED); в другой день не сохраняется.
+        Жизни не меняются; passed → следующий день контента, если он есть, иначе та же позиция; следующий день — queued в GET /day/current.
+        П-31 (day_counting: on_confirmed_db_write): 200 только после commit; ошибка БД, в том числе на commit → 503.
+      parameters:
+        - { in: header, name: X-Client-Op-Id, required: true, description: "UUID версии 4; иначе 422 VALIDATION_ERROR", schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [marks]
+              description: "Лишние поля (pid, day_started_at) игнорируются"
+              properties:
+                marks: { type: array, maxItems: 64, items: { $ref: "#/components/schemas/DayMark" } }
+                reflection: { type: [string, "null"], maxLength: 2000 }
+      responses:
+        "200": { description: "Принят или повтор", content: { application/json: { schema: { $ref: "#/components/schemas/DayReportOut" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: "PARTICIPANT_NOT_FOUND" }
+        "409": { description: "IDEMPOTENCY_CONFLICT / DAY_NOT_STARTED / DAY_NOT_ACTIVE / DAY_CLOSED / DAY_ALREADY_SUBMITTED" }
+        "422": { description: "MARKS_INCOMPLETE / REFLECTION_REQUIRED / VALIDATION_ERROR (тело, X-Client-Op-Id)" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { description: "SERVICE_UNAVAILABLE — ошибка БД, в том числе на commit; DAY_CONTENT_MISSING" }
 
   /miniapp/v1/day/test-enter:
     post:
-      summary: "Тестовый вход в день (day.py:856; флаг DAY_TEST_ENTRY_ENABLED); только typ=participant; тела нет; ответ TestEnterOut — схема по коду (day.py)"
-      responses: { "202": { description: "принято" }, "200": { description: "already — позиция уже есть" }, "401": { $ref: "#/components/responses/Unauthorized" }, "403": { $ref: "#/components/responses/Forbidden" }, "404": { description: "NOT_FOUND (флаг выключен) / PARTICIPANT_NOT_FOUND" }, "409": { description: "RECONSENT_REQUIRED / DAY_STATE_SYNCING (Retry-After: 1)" }, "503": { description: "SERVICE_UNAVAILABLE / SERVICE_MISCONFIGURED / DAY_CONTENT_MISSING" } }
+      summary: "Тестовый вход в день (day.py:856; флаг DAY_TEST_ENTRY_ENABLED); только typ=participant; тела нет; ответ — components.schemas.TestEnterOut"
+      responses: { "202": { description: "entering — вход принят или уже принят", content: { application/json: { schema: { $ref: "#/components/schemas/TestEnterOut" } } } }, "200": { description: "already — позиция уже есть", content: { application/json: { schema: { $ref: "#/components/schemas/TestEnterOut" } } } }, "401": { $ref: "#/components/responses/Unauthorized" }, "403": { $ref: "#/components/responses/Forbidden" }, "404": { description: "NOT_FOUND (флаг выключен) / PARTICIPANT_NOT_FOUND" }, "409": { description: "RECONSENT_REQUIRED / DAY_STATE_SYNCING (Retry-After: 1)" }, "429": { $ref: "#/components/responses/RateLimited" }, "503": { description: "SERVICE_UNAVAILABLE / SERVICE_MISCONFIGURED / DAY_CONTENT_MISSING" } }
   /miniapp/v1/day/marks:
     put:
-      summary: "Отметка блока дня (day.py:905); только typ=participant; тело DayMarkIn, ответ DayMarkOut — схемы по коду (day.py); успех 200 (status_code в декораторе day.py:905 не задан)"
-      responses: { "401": { $ref: "#/components/responses/Unauthorized" }, "403": { $ref: "#/components/responses/Forbidden" }, "404": { description: "PARTICIPANT_NOT_FOUND" }, "409": { description: "DAY_NOT_STARTED / DAY_NOT_ACTIVE / DAY_CLOSED / DAY_ALREADY_SUBMITTED" }, "200": { description: "отметка сохранена, DayMarkOut" }, "422": { description: "BLOCK_NOT_IN_DAY / невалидное тело" }, "503": { description: "SERVICE_UNAVAILABLE — ошибка БД; DAY_CONTENT_MISSING" } }
+      summary: "Отметка блока дня (day.py:905); только typ=participant; тело и ответ — components.schemas.DayMark; повтор или смена value — UPSERT, тот же 200, время первой отметки не меняется; успех 200 (status_code в декораторе day.py:905 не задан)"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DayMark" } } } }
+      responses: { "401": { $ref: "#/components/responses/Unauthorized" }, "403": { $ref: "#/components/responses/Forbidden" }, "404": { description: "PARTICIPANT_NOT_FOUND" }, "409": { description: "DAY_NOT_STARTED / DAY_NOT_ACTIVE / DAY_CLOSED / DAY_ALREADY_SUBMITTED" }, "200": { description: "отметка сохранена или повтор", content: { application/json: { schema: { $ref: "#/components/schemas/DayMark" } } } }, "422": { description: "BLOCK_NOT_IN_DAY / невалидное тело" }, "429": { $ref: "#/components/responses/RateLimited" }, "503": { description: "SERVICE_UNAVAILABLE — ошибка БД; DAY_CONTENT_MISSING" } }
 
   # ---------------- Паузы (Р-6а, Р-20; R-2026-11-21; course-bot pause-api-a1, pause-api-a2) ----------------
   /miniapp/v1/pause:
@@ -664,7 +753,7 @@ paths:
   /miniapp/v1/texts/{key}:
     get:
       summary: "Чтение текста из text_registry по ключу {Раздел}.{имя} (Р-8; шаблон — config-schemas/text_registry.schema.json)"
-      parameters: [{ in: path, name: key, required: true, schema: { type: string, pattern: "^[a-z0-9_]+\\.[a-z0-9_]+$" }}]
+      parameters: [{ in: path, name: key, required: true, schema: { type: string, pattern: "^(B2|B4|B5|B7|B9|B10|B14|B15|B16|legal)\\.[a-z][a-z0-9_]*$" }}]
 
   /miniapp/v1/texts/bulk:
     post:

@@ -47,4 +47,5 @@ contains: [матрица «команда × роль» и правила от�
 | `/unfreeze_piracy`              | Y     | —         | —       | —      |
 | `/bind_topic`                   | Y     | —         | —       | —      |
 | `/audit`                        | Y     | R         | R       | R      |
+| `/access_grant` / `/access_deny` | Y     | —         | —       | —      |
 | `/legal`                        | Y     | —         | —       | —      |

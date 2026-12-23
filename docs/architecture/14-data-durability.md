@@ -75,7 +75,7 @@ Refund Этапа: `measurements_log` и `stage_survey` сохраняются (
 
 ## 14.13. Mini App-интеграция (v3.3)
 
-Mini App — новый read+write канал, не заменяющий бот, а дополняющий; вход через Menu Button `web_app` (Б10 переключает `F_TG_5_prime`). Auth: `POST /miniapp/auth` валидирует Telegram `initData` (HMAC-SHA256 с `secret_key = HMAC("WebAppData", bot_token)`), проверяет `auth_date` TTL 5м (write) / 60м (read) — анти-replay; выдаёт `session_jwt` HS256 TTL 60м: в заголовке `kid`; claims `sub`, `typ` (participant: `sub`=pid; pre_participant: `sub`=tg_user_id), `auth_time`, `exp`, `iat`; роль, права, доступ и пауза — из БД на каждом запросе; продление — `POST /miniapp/v1/auth/refresh` по живому `session_jwt`, потолок 24 ч от входа (R-2026-11-29). Маппинг `tg_user_id ↔ pid` — Б1; несуществующий `tg_user_id` → 403 (участник создаётся только через bot-онбординг). Rate-limit: 60/мин/pid на API, 10/мин на unauth `/auth`. Все Mini App-запросы проходят тот же resolver видимости Б14 (участник → своё, Автор → все кроме erased, Помощник → по флагу). API v1: `/map/summary`, `/map/layer/{layer}`, `/map/layer/{layer}/full`, `/checkup/latest`, `/survey/current`, `/survey/*/answer`, `/survey/*/finalize`, `/photo/upload`, `/photo/{event_id}/url`, `/export/request`, `/export/status`. Версионирование через префикс `/miniapp/v{N}/`; breaking change = новый major; v1 поддерживается ≥6 месяцев после v2. Feature flag `miniapp_enabled` per pid → cohort → global (владелец — Б1). Bot-fallback работает всегда: если Mini App выключен или клиент устарел — текст+фото в чат (П-21). Оффлайн: последний snapshot кэшируется в IndexedDB (TTL 24ч), write-операции — очередь с retry по `client_op_id`; фото офлайн не грузятся. Уведомления — только через бота (у Mini App нет своих push); Mini App использует `Telegram.WebApp.HapticFeedback` и `showAlert` для in-app обратной связи. Безопасность: строгий CSP (`default-src 'self'`, no `unsafe-eval`, `frame-ancestors https://web.telegram.org https://telegram.org`, `img-src 'self' https://{s3-domain} data:`), `Referrer-Policy: no-referrer`, signed-URL никогда не в `<a href>`/history — только `fetch→blob→URL.createObjectURL` с `revokeObjectURL`; все user-generated тексты HTML-escape; логирование CSP-нарушений в security-audit.
+Mini App — новый read+write канал, не заменяющий бот, а дополняющий; вход через Menu Button `web_app` (Б10 переключает `F_TG_5_prime`). Auth: `POST /miniapp/v1/auth` валидирует Telegram `initData` (только заголовок `X-Telegram-Init-Data`) (HMAC-SHA256 с `secret_key = HMAC("WebAppData", bot_token)`), проверяет `auth_date` TTL 60 мин — анти-replay (R-2026-11-29); выдаёт `session_jwt` HS256 TTL 60м: в заголовке `kid`; claims `sub`, `typ` (participant: `sub`=pid; pre_participant: `sub`=tg_user_id), `auth_time`, `exp`, `iat`; роль, права, доступ и пауза — из БД на каждом запросе; продление — `POST /miniapp/v1/auth/refresh` по живому `session_jwt`, потолок 24 ч от входа (R-2026-11-29). Маппинг `tg_user_id ↔ pid` — Б1; участник создаётся только в Mini App, `POST /miniapp/v1/onboarding/first-launch` (SEAM-1); без доступа — 403 `ACCESS_NOT_GRANTED`, pid не создаётся (Р-2); до first-launch — `session_jwt` с `typ=pre_participant` (R-2026-11-29). Rate-limit: 60/мин/pid на API, 10/мин на unauth `/auth`. Все Mini App-запросы проходят тот же resolver видимости Б14 (участник → своё, Автор → все кроме erased, Помощник → по флагу). API v1: `/map/summary`, `/map/layer/{layer}`, `/map/layer/{layer}/full`, `/checkup/latest`, `/survey/current`, `/survey/*/answer`, `/survey/*/finalize`, `/photo/upload`, `/photo/{event_id}/url`, `/export/request`, `/export/status`. Версионирование через префикс `/miniapp/v{N}/`; breaking change = новый major; v1 поддерживается ≥6 месяцев после v2. Feature flag `miniapp_enabled` per pid → cohort → global (владелец — Б1). Bot-fallback работает всегда: если Mini App выключен или клиент устарел — текст+фото в чат (П-21). Оффлайн: последний snapshot кэшируется в IndexedDB (TTL 24ч), write-операции — очередь с retry по `client_op_id`; фото офлайн не грузятся. Уведомления — только через бота (у Mini App нет своих push); Mini App использует `Telegram.WebApp.HapticFeedback` и `showAlert` для in-app обратной связи. Безопасность: строгий CSP (`default-src 'self'`, no `unsafe-eval`, `frame-ancestors https://web.telegram.org https://telegram.org`, `img-src 'self' https://{s3-domain} data:`), `Referrer-Policy: no-referrer`, signed-URL никогда не в `<a href>`/history — только `fetch→blob→URL.createObjectURL` с `revokeObjectURL`; все user-generated тексты HTML-escape; логирование CSP-нарушений в security-audit.
 
 ## 14.14. Delivery-health и durability
 
@@ -239,7 +239,7 @@ invariants:
   INV-B14-PII-ACCESS-AUDIT
   INV-B14-MINIAPP-BOT-PARITY: "любая функция Mini App имеет bot-путь (fallback)"
   INV-B14-MINIAPP-SAME-RESOLVER: "Mini App проходит тот же resolver видимости, что и бот"
-  INV-B14-INITDATA-TTL: "auth_date ≤5м на write, ≤60м на read"
+  INV-B14-INITDATA-TTL: "auth_date ≤60м на POST /miniapp/v1/auth (R-2026-11-29)"
   INV-B14-SIGNED-URL-TTL: "signed-URL к фото ≤5м; к export-архиву ≤15м"
   INV-B14-CSP-STRICT: "CSP без unsafe-eval; frame-ancestors только Telegram domains"
   INV-B14-NO-URL-LEAK: "signed-URL никогда не в <a href> / history; только fetch→blob→revoke"
@@ -248,9 +248,9 @@ decisions:
   # v3.2 сохранены (Р200–Р324) — не повторяю; ниже только Mini App-дельты
 
   # Auth
-  R325: "auth_date TTL: 5м (write), 60м (read); авто-refresh через Telegram.WebApp.ready()"
+  R325: "auth_date TTL 60м на POST /miniapp/v1/auth; продление — врезка R-2026-11-29"
   R326: "session_jwt HS256 TTL 60м; header kid; claims sub, typ, auth_time, exp, iat (typ=participant: sub=pid; pre_participant: sub=tg_user_id); роль и права — из БД (R-2026-11-29)"
-  R327: "tg_user_id→pid маппинг в Б1; несуществующий → 403; авто-создание участника через Mini App запрещено"
+  R327: "отменён (course-bot Р-2, Р-12; SEAM-1): участник создаётся в Mini App first-launch; без доступа — 403 ACCESS_NOT_GRANTED; до first-launch — session_jwt typ=pre_participant (R-2026-11-29)"
   R328: "rate-limit: 60/мин/pid на API, 10/мин на unauth /auth; 429 при превышении"
 
   # API surface
@@ -299,8 +299,8 @@ contracts_in:
   # v3.2 сохранены + новые:
   miniapp_auth:
     from: Mini App клиент
-    payload: {initData (raw), client_op_id}
-    returns: {session_jwt, pid, role, photo_consent, helper_perms, api_version}
+    payload: {}  # initData — только заголовок X-Telegram-Init-Data (R-2026-11-29)
+    returns: {session_jwt, expires_in, api_version}  # pid не отдаётся
   miniapp_api_call:
     from: Mini App клиент
     payload: {session_jwt, ...endpoint-specific}
@@ -343,8 +343,8 @@ db_hints:
 
 security:
   initData_validation: "HMAC-SHA256 с secret_key = HMAC('WebAppData', bot_token)"
-  auth_date_ttl: {write: 300, read: 3600}
-  session_jwt: {alg: HS256, ttl: 3600, claims: [sub, role, photo_consent, helper_perms, exp, iat]}
+  auth_date_ttl: {auth: 3600}  # R-2026-11-29
+  session_jwt: {alg: HS256, ttl: 3600, header: [kid], claims: [sub, typ, auth_time, exp, iat]}  # R-2026-11-29
   csp: "strict; frame-ancestors: [https://web.telegram.org, https://telegram.org]"
   referrer: no-referrer
   signed_url_ttl: {photo: 300, export: 900}

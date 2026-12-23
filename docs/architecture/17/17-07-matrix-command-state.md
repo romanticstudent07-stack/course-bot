@@ -41,7 +41,6 @@ contains: [матрица «команда × состояние» с обозн
 | `/finance_summary`              | OK     | OK       | OK           | OK          | OK          | OK          | OK              | OK     |
 | `/override_baseline`            | OK     | OK       | OK           | WARN        | —           | —           | —               | —      |
 | `/export`                       | OK     | OK       | OK           | OK          | OK          | OK          | OK              | —      |
-| `/view_photos`                  | OK     | OK       | OK           | OK          | OK          | OK          | OK              | —      |
 | `/view_change_map`              | OK     | OK       | OK           | OK          | OK          | OK          | OK              | —      |
 | `/erasure_initiate`             | WARN   | OK       | WARN         | WARN        | OK          | OK          | —               | —      |
 | `/erasure_finalize_before_cooling_off` | — | WARN | —          | —           | WARN        | WARN        | WARN            | —      |
@@ -60,3 +59,5 @@ contains: [матрица «команда × состояние» с обозн
 | `/legal`                        | OK     | OK       | OK           | OK          | WARN        | WARN        | WARN            | —      |
 
 *«`/block` из `banned_soft` в `banned_hard` — OK*» — эскалация внутри бана; см. NR-17.14.
+
+`/access_grant` / `/access_deny` в матрицу не входят: решают заявку до создания участника (pid нет) по `tg_user_id` (access_grants, Р-2); существующих участников гейт не трогает (Р-2). Course-bot D-35.

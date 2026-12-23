@@ -25,13 +25,13 @@ contains: [33 таблицы + 2 роли БД, ссылка на db-schema.sql]
 | Таблица | Владелец / durability | Назначение |
 |---|---|---|
 | `tg_user_registry` | Б4 (SEAM-1) | Регистрация Telegram-пользователей, первый вход через Mini App |
-| `access_grants` | Б4 (SEAM-1, Р-2) / Б14 | Доступ по промокоду (Р-2): заявка в боте → админ-тема [Выдать доступ]/[Запретить] → флажок по tg_user_id; granted — гейт first-launch |
+| `access_grants` | Б4 (SEAM-1, Р-2) / Б14 | Доступ по промокоду (Р-2): заявка в боте → админ-тема [Выдать доступ]/[Запретить] → флажок по tg_user_id (pending / granted / denied; кодовое слово, имя, username не хранятся — course-bot 0010); granted — гейт first-launch, иначе onboarding/status → no_access |
 | `participant_state` | Б10 (`participant_state_projector`) / Б14 | Проекция FSM участника (E1 ERRATA: regular table) |
 | `state_transition_log` | Б10 / Б14 | Append-only лог переходов состояний |
 | `role_capability_matrix` | Б17 | Матрица «команда × роль» (E3 ERRATA) |
 | `hard_confirm_phrases` | Б17 / Б14 | Реестр фраз hard-confirm (хэши, E3) |
 | `whitelist_admin_ids` | Б17 / Б14 | Whitelist Автора/Помощников/Finance |
-| `text_registry` | **Б9 (владелец) / Б14 (durability)** | Единый источник текстов (три тона, `{домен}.{имя}`), И4 |
+| `text_registry` | **Б9 (владелец) / Б14 (durability)** | Единый источник текстов (четыре тона soft/neutral/dry/strict, `{Раздел}.{имя}` — Р-8), И4 |
 | `topic_bindings` | Б8 / Б14 | Привязка форум-топиков к alias'ам |
 | `metric_catalog_log` | Б14 | Append-only лог метрик и их определений |
 | `issuance_log` | Б15 / Б14 | Append-only лог выдач контента (см. db-schema.sql) |
