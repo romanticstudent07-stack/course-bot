@@ -229,7 +229,7 @@ jobs:
           THIS_REPO: ${{ github.repository }}
         run: |
           arch=$(grep -E '^docs/architecture/' "$RUNNER_TEMP/changed.txt" || true)
-          other=$(grep -vE '^docs/architecture/' "$RUNNER_TEMP/changed.txt" || true)
+          other=$(grep -vE '^docs/architecture/' "$RUNNER_TEMP/changed.txt" | grep -vxF 'apps/api/config/text_registry.schema.json' || true)
 
           if [ -z "$arch" ]; then
             echo "OK: docs/architecture/** не изменён."

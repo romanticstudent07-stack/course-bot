@@ -62,7 +62,7 @@ jobs:
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/architecture
+          cp docs/architecture/build/config-schemas/text_registry.schema.json apps/api/config/ && git add docs/architecture apps/api/config/text_registry.schema.json
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
