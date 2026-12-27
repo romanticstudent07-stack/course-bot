@@ -5,7 +5,8 @@
 // Оплаты (onb.payment) и фото / C5 здесь нет. Оферта — только чтение: в журнал согласий
 // ничего не пишется, акцепт — вместе с оплатой (после решения по оплате).
 // На каждом шаге — «Назад» и «Шаг N из M» (на первом шаге «Назад» неактивна: pid уже создан,
-// вернуться к согласиям нельзя).
+// вернуться к согласиям нельзя). На checkup «Назад» — предыдущий вопрос Чек-Апа, ответы сохраняются;
+// на вопросе 1 неактивна, перехода checkup → form нет (D-52). Действие даёт Checkup через onBackChange.
 // Анкета (шаг form) — экран OnbForm.tsx: ответы уходят на сервер (POST /onboarding/form),
 // на устройстве не хранятся (Р-16). Черновик на устройстве — только шаг (drafts.ts:
 // привязка к tg_user_id, TTL 24 ч). С form дальше — только действие formDone (анкета на сервере);
@@ -19,7 +20,7 @@
 // решает сервер (GET /onboarding/status в App.tsx), не устройство.
 // Тексты — один POST /texts/bulk; ключ в missing → нейтральная заглушка.
 // На экране finished — свои согласия (GET /miniapp/v1/consents), только чтение.
-import { useEffect, useReducer, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useReducer, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { getConsents, postTextsBulk, type ConsentOut } from '../api/client.ts';
 import {
@@ -89,6 +90,8 @@ export function laterReducer(state: Draft, action: LaterAction): Draft {
       if (!canGoNext(state)) return state;
       return { ...state, step: nextStep(state.step) };
     case 'back':
+      // На checkup «Назад» — предыдущий вопрос внутри Checkup, шаг не меняется (D-52).
+      if (state.step === 'checkup') return state;
       return { ...state, step: prevStep(state.step) };
     case 'formDone':
       // Анкета на сервере: только с form → checkup.
@@ -131,13 +134,28 @@ export interface LaterStepViewProps {
   consentsText?: string;
   /** Содержимое шагов form (OnbForm) и checkup (Checkup); на других шагах не используется. */
   body?: ReactNode;
+  /** «Назад» на шаге checkup: предыдущий вопрос; нет или null — кнопка неактивна. */
+  checkupBack?: (() => void) | null;
   onAction: (action: LaterAction) => void;
   onFinish: () => void;
 }
 
-export function LaterStepView({ draft, text, consentsText, body, onAction, onFinish }: LaterStepViewProps) {
+export function LaterStepView({
+  draft,
+  text,
+  consentsText,
+  body,
+  checkupBack,
+  onAction,
+  onFinish,
+}: LaterStepViewProps) {
+  const onCheckup = draft.step === 'checkup';
   const back = (
-    <button type="button" disabled={draft.step === 'offer'} onClick={() => onAction({ type: 'back' })}>
+    <button
+      type="button"
+      disabled={draft.step === 'offer' || (onCheckup && !checkupBack)}
+      onClick={() => (onCheckup ? checkupBack?.() : onAction({ type: 'back' }))}
+    >
       Назад
     </button>
   );
@@ -214,6 +232,12 @@ export function LaterSteps({ tgUserId, store, onFinish, onRestart, initialStep =
   const [textsError, setTextsError] = useState<unknown>(null);
   const [textsAttempt, setTextsAttempt] = useState(0);
   const [consents, setConsents] = useState<ConsentsState>('loading');
+  const [checkupBack, setCheckupBack] = useState<(() => void) | null>(null);
+
+  // Обёртка () => back обязательна: функцию без обёртки React вызвал бы, а не сохранил.
+  const onBackChange = useCallback((back: (() => void) | null) => {
+    setCheckupBack(() => back);
+  }, []);
 
   // Открыть черновик: чужой tg_user_id / старше 24 ч / битый / старая метка finished →
   // очистка внутри openDraft.
@@ -306,9 +330,11 @@ export function LaterSteps({ tgUserId, store, onFinish, onRestart, initialStep =
             intro={pickText(texts, LATER_TEXT_KEYS.checkup)}
             onDone={() => dispatch({ type: 'checkupDone' })}
             onRestart={onRestart}
+            onBackChange={onBackChange}
           />
         ) : undefined
       }
+      checkupBack={checkupBack}
       onAction={dispatch}
       onFinish={() => {
         void finishDraft(store, tgUserId, Date.now(), onFinish);

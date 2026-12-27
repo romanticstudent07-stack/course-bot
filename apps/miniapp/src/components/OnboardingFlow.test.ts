@@ -328,6 +328,21 @@ function renderLater(draft: Draft, consentsText?: string): string {
   );
 }
 
+/** Найти кнопку по надписи в дереве элементов (без DOM): её disabled и onClick. */
+function findButton(node: unknown, label: string): { disabled?: boolean; onClick?: () => void } | null {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = findButton(item, label);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (typeof node !== 'object' || node === null || !('props' in node)) return null;
+  const el = node as { type: unknown; props: { children?: unknown; disabled?: boolean; onClick?: () => void } };
+  if (el.type === 'button' && el.props.children === label) return el.props;
+  return findButton(el.props.children, label);
+}
+
 describe('LaterSteps: порядок шагов', () => {
   it('offer → form → checkup → rules → finished', () => {
     let s = EMPTY_DRAFT;
@@ -348,9 +363,25 @@ describe('LaterSteps: порядок шагов', () => {
   });
 
   it('«Назад» на шаг раньше; с offer назад некуда', () => {
-    expect(run(at('checkup'), { type: 'back' }).step).toBe('form');
+    expect(run(at('checkup'), { type: 'back' }).step).toBe('checkup'); // назад — внутри Чек-Апа (D-52)
     expect(run(at('form'), { type: 'back' }).step).toBe('offer');
     expect(run(at('finished'), { type: 'back' }).step).toBe('rules');
+  });
+
+  it('checkup без checkupBack: «Назад» неактивна (D-52)', () => {
+    expect(renderLater(at('checkup'))).toMatch(BUTTON_DISABLED_RE);
+  });
+
+  it('checkup с checkupBack: «Назад» активна и вызывает его, а не onAction (D-52)', () => {
+    const checkupBack = vi.fn();
+    const onAction = vi.fn();
+    const view = LaterStepView({ draft: at('checkup'), text: 'txt', checkupBack, onAction, onFinish: noop });
+    const button = findButton(view, 'Назад');
+    expect(button).not.toBeNull();
+    expect(button?.disabled).toBe(false);
+    button?.onClick?.();
+    expect(checkupBack).toHaveBeenCalledTimes(1);
+    expect(onAction).not.toHaveBeenCalled();
   });
 
   it('индикатор прогресса', () => {
