@@ -21,7 +21,7 @@
 - [ШТАБ-тех, З2 п.3] CHECK роли — только 'owner'. Задача moderator расширит CHECK.
 - [ШТАБ-тех, З2 п.4] Первых owner вносит владелец БД вручную на сервере при выкате panel-core-bot. ID в репо не кладём.
 - [канон 17-99 audit, block_17_patch; ШТАБ-тех, З2 п.5] decision — 11 значений канона + dialog_expired + stub_not_ready. Человек не из whitelist → ignored, actor_role NULL.
-- [ШТАБ-тех, З2 п.6] Ключ повтора бессрочный.
+- В3 = А [Автор 27.12 → DECISIONS, R-2026-12-27; против 17-99 idempotency: ttl_financial_h 24, ttl_other_h 1]: ключ повтора команд Панели бессрочный.
 - [ШТАБ-тех, З2 п.8] reason — до 500 знаков; в params нет ПДн и текстов сообщений.
 - [ШТАБ-тех, З2 п.12] Модель в app/db/models.py не нужна.
 
@@ -47,7 +47,7 @@
    замени на (отступ в файле — 4 пробела, как у соседних строк):
         key_ttl: none
         repeat: returns_previous_result
-3. architecture/17-author-panel.md — исходник, из которого 17-99 перенесён дословно. Окно его не читало: ШТАБ ищет там те же строки и правит так же.
+3. architecture/17-author-panel.md и 17-02 — ttl и формул ключа нет (Git Bash ШТАБа @668fccc): правка не нужна.
 
 ## 5. ЧТО ПРОЧИТАТЬ (КОДЕР)
 - База: docs/process/CODER.md (размер даст ШТАБ), docs/process/PACK.md 12,9 КБ, AGENT-BRIEF.md 17,3 КБ, docs/process/CANON-CHECK.md 4,9 КБ.
@@ -166,11 +166,13 @@ AGENT-BRIEF §3. Не менять: apps/api/app/**, apps/bot/**, docs/architect
 
 ## 15. Не проверено — сверяет ШТАБ
 До старта КОДЕРА:
-- Нормы об аудите и whitelist в normative (B17-admin-panel-patch, I1, I2, I3, I4, errata) и OVERRIDES.yaml.
-- Строки раздела 4 п.3 в 17-author-panel.md; нет ли в 17-02 третьей формулы ключа (panel-1 §8 п.7).
-- Сверяет ли apps/api/tests/test_migration_init.py полный список таблиц после отката.
+- [закрыт 27.12 @668fccc: OVERRIDES молчит; retention forever — B17:537, B17:543, I1:193–201] Нормы об аудите и whitelist в normative (B17-admin-panel-patch, I1, I2, I3, I4, errata) и OVERRIDES.yaml.
+- [закрыт 27.12 @668fccc: ttl и формул ключа нет] Строки раздела 4 п.3 в 17-author-panel.md; нет ли в 17-02 третьей формулы ключа (panel-1 §8 п.7).
+- [закрыт 27.12 @668fccc: :74 сравнивает только с TABLES_DROP_ORDER — тест не задет] Сверяет ли apps/api/tests/test_migration_init.py полный список таблиц после отката.
 До карточки panel-core-bot:
 - Может ли проектор отклонить событие, когда в аудите уже executed.
 - Ключи /life и /revive в коде бота.
 - Хватает ли app_bot прав на INSERT нужных событий (по документам — 0018, 0020, 0021).
 - ignored бессрочно хранит tg_user_id посторонних: сверить с правилами стирания и решить, ограничивать ли частоту таких записей.
+- Ключ refund: I3:195 one_shot_key "refund:{payment_id}" против 17-99 hash(actor_id, cmd, resource_id) — выбрать в карточке /refund.
+- Приватностный аудит: B17:80 и B17:540–544 (privacy_view, owner_only) — panel_audit сейчас только операционный; решить в panel-core-bot.
