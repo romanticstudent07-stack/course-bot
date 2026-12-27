@@ -22,6 +22,8 @@ from app.day_report import params_hash
 from app.projector import run_once
 from app.rate_limit import rate_limit
 from app.routers.day import (
+    CODE_DAY_BLOCKED_NO_LIVES,
+    MSG_DAY_BLOCKED_NO_LIVES,
     DayReportIn,
     enter_day_by_test_flag,
     post_day_report_submit,
@@ -558,3 +560,38 @@ def test_lives_unchanged_and_get_submitted(db_engine):
     # life-ops-b: проектор v3 сдвинул день по next_* — новый день в очереди показа.
     assert current.status == "queued"
     assert current.can_submit is False
+
+
+def _set_lives(engine, pid, lives: int) -> None:
+    # Только в тесте, через db_engine (владелец БД); run_once после UPDATE не вызывать.
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE participant_state SET lives = :l WHERE pid = :p"), {"l": lives, "p": pid}
+        )
+
+
+def test_zero_lives_409_nothing_written(db_engine):
+    pid, _ = _open_day(db_engine, 9320)
+    _set_lives(db_engine, pid, 0)
+    err = _http_error(db_engine, 9320, uuid.uuid4(), _body(_all("done")))
+    assert err.status_code == 409
+    assert err.detail == {"code": CODE_DAY_BLOCKED_NO_LIVES, "message": MSG_DAY_BLOCKED_NO_LIVES}
+    assert _nothing_written(db_engine, pid)
+
+
+def test_repeat_same_op_id_zero_lives_200(db_engine):
+    # D-51: повтор уже принятого отчёта проверяется раньше жизней.
+    pid, _ = _open_day(db_engine, 9321)
+    op_id = uuid.uuid4()
+    first = _submit(db_engine, 9321, op_id, _body(_all("done")))
+    _set_lives(db_engine, pid, 0)
+    assert _submit(db_engine, 9321, op_id, _body(_all("done"))) == first
+    assert _events(db_engine, pid) == 1
+
+
+def test_one_life_submit_accepted(db_engine):
+    pid, _ = _open_day(db_engine, 9322)
+    _set_lives(db_engine, pid, 1)
+    out = _submit(db_engine, 9322, uuid.uuid4(), _body(_all("done")))
+    assert (out.verdict, out.queued) == ("passed", True)
+    assert _events(db_engine, pid) == 1

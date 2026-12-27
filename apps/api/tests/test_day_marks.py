@@ -12,7 +12,14 @@ from app import day_clock
 from app.day_content import get_day_content
 from app.day_keys import KIND_DAY_DONE, dsa, key_day_done
 from app.projector import run_once
-from app.routers.day import DayMarkIn, enter_day_by_test_flag, insert_idempotency_key, put_day_mark
+from app.routers.day import (
+    CODE_DAY_BLOCKED_NO_LIVES,
+    MSG_DAY_BLOCKED_NO_LIVES,
+    DayMarkIn,
+    enter_day_by_test_flag,
+    insert_idempotency_key,
+    put_day_mark,
+)
 from app.routers.onboarding import register_with_consents
 
 
@@ -151,3 +158,29 @@ def test_pid_and_day_started_at_from_body_ignored(db_engine):
     assert rows[0].pid == pid
     assert dsa(rows[0].day_started_at) == dsa(started)
     assert _rows(db_engine, stranger) == []
+
+
+def _set_lives(engine, pid, lives: int) -> None:
+    # Только в тесте, через db_engine (владелец БД); run_once после UPDATE не вызывать.
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE participant_state SET lives = :l WHERE pid = :p"), {"l": lives, "p": pid}
+        )
+
+
+def test_zero_lives_409_nothing_written(db_engine):
+    pid, _ = _open_day(db_engine, 9007)
+    _set_lives(db_engine, pid, 0)
+    err = _http_error(db_engine, 9007, {"block_id": _block_ids()[0], "value": "done"})
+    assert err.status_code == 409
+    assert err.detail == {"code": CODE_DAY_BLOCKED_NO_LIVES, "message": MSG_DAY_BLOCKED_NO_LIVES}
+    assert _rows(db_engine, pid) == []
+
+
+def test_one_life_mark_accepted(db_engine):
+    pid, _ = _open_day(db_engine, 9008)
+    _set_lives(db_engine, pid, 1)
+    block = _block_ids()[0]
+    assert _put(db_engine, 9008, {"block_id": block, "value": "done"}).value == "done"
+    rows = _rows(db_engine, pid)
+    assert [(r.block_id, r.value) for r in rows] == [(block, True)]
