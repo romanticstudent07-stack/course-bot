@@ -182,6 +182,10 @@ TEST_ENTRY_PAYLOAD: dict[str, Any] = {
     "source": "test_flag",
 }
 
+# D-51: отказ отметок и отчёта при 0 жизней. Текст — заглушка до 0-Б.
+CODE_DAY_BLOCKED_NO_LIVES = "DAY_BLOCKED_NO_LIVES"
+MSG_DAY_BLOCKED_NO_LIVES = "[заглушка] Доступ закрыт: жизни закончились."
+
 DayStatus = Literal["not_started", "entering", "open", "submitted", "queued", "closed"]
 Mark = Literal["done", "not_done"]
 Verdict = Literal["passed", "not_passed", "all_not_done"]
@@ -343,6 +347,12 @@ def _day_not_started() -> HTTPException:
 def _day_already_submitted() -> HTTPException:
     return _error(
         status.HTTP_409_CONFLICT, "DAY_ALREADY_SUBMITTED", "Отчёт за день уже отправлен."
+    )
+
+
+def _day_blocked_no_lives() -> HTTPException:
+    return _error(
+        status.HTTP_409_CONFLICT, CODE_DAY_BLOCKED_NO_LIVES, MSG_DAY_BLOCKED_NO_LIVES
     )
 
 
@@ -666,6 +676,8 @@ def put_day_mark(
     row = session.execute(_STATE_SQL, {"pid": pid}).first()
     if row is None or not _has_position(row) or row.day_started_at is None:
         raise _released(session, _day_not_started())
+    if row.lives == 0:  # D-51, канон 02 §2.4
+        raise _released(session, _day_blocked_no_lives())
     window_error = _window_error(day_clock.window(row.day_started_at, row.tz, now))
     if window_error is not None:
         raise _released(session, window_error)
@@ -732,6 +744,8 @@ def submit_day_report(
     row = session.execute(_STATE_SQL, {"pid": pid}).first()
     if row is None or not _has_position(row) or row.day_started_at is None:
         raise _released(session, _day_not_started())
+    if row.lives == 0:  # D-51, канон 02 §2.4
+        raise _released(session, _day_blocked_no_lives())
     day = content.get(row.stage_no, row.module_no, row.day_no)
     if day is None:
         raise _released(session, DayContentMissing(row.stage_no, row.module_no, row.day_no))
@@ -908,7 +922,8 @@ def post_day_test_enter(
     responses={
         404: {"description": "PARTICIPANT_NOT_FOUND"},
         409: {
-            "description": "DAY_NOT_STARTED / DAY_NOT_ACTIVE / DAY_CLOSED / DAY_ALREADY_SUBMITTED"
+            "description": "DAY_NOT_STARTED / DAY_NOT_ACTIVE / DAY_CLOSED / "
+            "DAY_ALREADY_SUBMITTED / DAY_BLOCKED_NO_LIVES"
         },
         422: {"description": "BLOCK_NOT_IN_DAY / невалидное тело"},
         503: {"description": "SERVICE_UNAVAILABLE — ошибка БД; DAY_CONTENT_MISSING"},
@@ -946,7 +961,7 @@ def put_day_marks(
         404: {"description": "PARTICIPANT_NOT_FOUND"},
         409: {
             "description": "IDEMPOTENCY_CONFLICT / DAY_NOT_STARTED / DAY_NOT_ACTIVE / "
-            "DAY_CLOSED / DAY_ALREADY_SUBMITTED"
+            "DAY_CLOSED / DAY_ALREADY_SUBMITTED / DAY_BLOCKED_NO_LIVES"
         },
         422: {
             "description": "MARKS_INCOMPLETE / REFLECTION_REQUIRED / нет или неверный "
