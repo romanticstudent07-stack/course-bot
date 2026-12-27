@@ -85,6 +85,7 @@ X-Client-Op-Id (UUID4) обязательны, иначе 422. Всё под з�
   Порядок 4 → 5 → 6 → 7 → 8 фиксирован. Маркер, событие и ключ — один commit. Даты в
   participant_pauses меняет проектор (pause-move-1a2), не API.
 now — зависимость get_now() → day_clock.utcnow() (тесты подменяют). C0/C1 не проверяются (Д10).
+D-53: start_at и planned_end_at в PauseOut — в поясе участника (_local), как day.py:549.
 Любая SQLAlchemyError (и на commit) → rollback, 503 SERVICE_UNAVAILABLE; в лог — имя класса.
 
 Права app_api (0018, 0006, 0007): participant_pauses — INSERT (pid, kind, status, start_at,
@@ -347,12 +348,16 @@ def _utc(ts: datetime) -> datetime:
     return ts.astimezone(timezone.utc)
 
 
-def _pause_out(row: Any) -> PauseOut:
+def _local(ts: datetime, tz: str | None) -> datetime:
+    return _utc(ts).astimezone(day_clock.zone(tz))
+
+
+def _pause_out(row: Any, tz: str | None) -> PauseOut:
     return PauseOut(
         id=row.id,
         status=row.status,
-        start_at=_utc(row.start_at),
-        planned_end_at=_utc(row.planned_end_at),
+        start_at=_local(row.start_at, tz),
+        planned_end_at=_local(row.planned_end_at, tz),
     )
 
 
@@ -498,7 +503,7 @@ def read_status(session: Session, tg_user_id: int, now: datetime) -> PauseStatus
         budget_days_left=days_left,
         budget_days_total=pause_rules.BUDGET_DAYS,
         cycle_ends_at=_utc(cycle_ends_at) if cycle_ends_at is not None else None,
-        pause=_pause_out(open_row) if open_row is not None else None,
+        pause=_pause_out(open_row, tz) if open_row is not None else None,
         can_request=refusal is None,
         can_reschedule=_can_reschedule(session, pid, open_row, now),
         refusal=refusal,
@@ -526,8 +531,10 @@ def request_pause(
     h = _params_hash(days, start_date)
     same = _repeat(session, pid, op, h)
     if same is not None:
+        state = _state(session, pid)  # пояс для ответа — до commit, под замком
+        tz = state.tz if state is not None else None
         session.commit()
-        return "repeat", _pause_out(same)
+        return "repeat", _pause_out(same, tz)
 
     # 3) открытая или активная строка
     if session.execute(_OPEN_SQL, {"pid": pid}).first() is not None:
@@ -567,7 +574,7 @@ def request_pause(
         if same is None:
             same = session.execute(_BY_OP_SQL, {"pid": pid, "op": op}).one()
         session.commit()
-        return "repeat", _pause_out(same)
+        return "repeat", _pause_out(same, tz)
 
     # 7) ключ заявки с params_hash (конфликт → IntegrityError → 503)
     session.execute(
@@ -584,7 +591,10 @@ def request_pause(
     # 8) commit; ответ — только после него
     session.commit()
     return "created", PauseOut(
-        id=inserted.id, status=STATUS_REQUESTED, start_at=start_at, planned_end_at=end_at
+        id=inserted.id,
+        status=STATUS_REQUESTED,
+        start_at=_local(start_at, tz),
+        planned_end_at=_local(end_at, tz),
     )
 
 

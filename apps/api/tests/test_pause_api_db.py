@@ -612,6 +612,32 @@ def test_request_start_date_zone_boundary(client, db_engine, user_id, now, expec
     assert (start.date().isoformat(), start.hour) == (expected, 0)
 
 
+def test_get_pause_times_in_participant_zone(client, db_engine):
+    # D-53: GET /pause отдаёт время паузы в поясе участника
+    pid = _participant(client, db_engine, 8840)
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE participant_state SET tz = :tz WHERE pid = :p"), {"tz": VLAT, "p": pid}
+        )
+    assert _request(client, 8840).status_code == 201
+    r = _get(client, 8840)
+    assert r.status_code == 200, r.text
+    got = r.json()["pause"]["start_at"]
+    assert got.endswith("+10:00")
+    assert datetime.fromisoformat(got) == _rows(db_engine, pid)[0].start_at
+
+
+def test_request_created_times_in_participant_zone(client, db_engine):
+    # D-53: ответ «created» — местная полночь участника (МСК)
+    _participant(client, db_engine, 8846)
+    r = _request(client, 8846)
+    assert r.status_code == 201, r.text
+    got = r.json()["pause"]
+    for value in (got["start_at"], got["planned_end_at"]):
+        assert value.endswith("+03:00")
+        assert "T00:00:00" in value
+
+
 def test_request_start_date_tz_none(client, db_engine):
     # A2: start_date при tz None — строки participant_state нет; дата GET = дата POST
     pid = _pid(client, 8870)
