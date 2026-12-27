@@ -9,7 +9,9 @@
 // Итог — зона и дисклеймер, балла нет. Ответы и зона — только state React: не на устройство,
 // не в лог, не в URL (Р-18, 2А): закрыл приложение → опрос с вопроса 1.
 // Прогресс шагов и «Назад» рисует LaterStepView (LaterSteps.tsx), этот экран — его body.
-import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
+// «Назад» вызывает тот же onFix, что и «Исправить» (D-52): экран отдаёт его наверх через onBackChange;
+// null — идти назад некуда или нельзя (вопрос 1, отправка, зона, restart, загрузка), кнопка неактивна.
+import { useCallback, useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 
 import {
   getCheckupConfig,
@@ -98,9 +100,11 @@ interface CheckupRunProps {
   intro: string;
   onDone: () => void;
   onRestart: () => void;
+  /** Действие для «Назад» в LaterStepView; null — кнопка неактивна. */
+  onBackChange: (back: (() => void) | null) => void;
 }
 
-function CheckupRun({ config, intro, onDone, onRestart }: CheckupRunProps) {
+function CheckupRun({ config, intro, onDone, onRestart, onBackChange }: CheckupRunProps) {
   const [state, dispatch] = useReducer(checkupReducer, config.questions.length, initialCheckup);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<CheckupNotice | null>(null);
@@ -109,12 +113,20 @@ function CheckupRun({ config, intro, onDone, onRestart }: CheckupRunProps) {
   const opIdRef = useRef<string | null>(null);
   const sendingRef = useRef(false);
 
-  const onFix = () => {
+  const onFix = useCallback(() => {
+    if (sendingRef.current) return;
     // Тело изменится → новый op_id при следующей отправке.
     opIdRef.current = null;
     setNotice(null);
     dispatch({ type: 'fix' });
-  };
+  }, []);
+
+  // «Назад» рисует LaterStepView: отдаём ему onFix, пока есть куда возвращаться (D-52).
+  const canBack = !restart && result === null && !submitting && state.index > 0;
+  useEffect(() => {
+    onBackChange(canBack ? onFix : null);
+    return () => onBackChange(null);
+  }, [canBack, onFix, onBackChange]);
 
   const onSend = () => {
     if (sendingRef.current) return;
@@ -221,9 +233,11 @@ export interface CheckupProps {
   onDone: () => void;
   /** «Повторить» на экране restart → App снова спрашивает status. */
   onRestart: () => void;
+  /** Действие для «Назад» (предыдущий вопрос); null — кнопка неактивна. Ссылка должна быть постоянной. */
+  onBackChange: (back: (() => void) | null) => void;
 }
 
-export function Checkup({ intro, onDone, onRestart }: CheckupProps) {
+export function Checkup({ intro, onDone, onRestart, onBackChange }: CheckupProps) {
   const [load, setLoad] = useState<Load>('loading');
   const [loadError, setLoadError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
@@ -273,5 +287,13 @@ export function Checkup({ intro, onDone, onRestart }: CheckupProps) {
     );
   }
 
-  return <CheckupRun config={config} intro={intro} onDone={() => onDoneRef.current()} onRestart={onRestart}/>;
+  return (
+    <CheckupRun
+      config={config}
+      intro={intro}
+      onDone={() => onDoneRef.current()}
+      onRestart={onRestart}
+      onBackChange={onBackChange}
+    />
+  );
 }
