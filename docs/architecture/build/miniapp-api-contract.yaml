@@ -455,7 +455,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "PARTICIPANT_NOT_FOUND" }
-        "409": { description: "IDEMPOTENCY_CONFLICT / DAY_NOT_STARTED / DAY_NOT_ACTIVE / DAY_CLOSED / DAY_ALREADY_SUBMITTED" }
+        "409": { description: "IDEMPOTENCY_CONFLICT / DAY_NOT_STARTED / DAY_NOT_ACTIVE / DAY_CLOSED / DAY_ALREADY_SUBMITTED / DAY_BLOCKED_NO_LIVES" }
         "422": { description: "MARKS_INCOMPLETE / REFLECTION_REQUIRED / VALIDATION_ERROR (тело, X-Client-Op-Id)" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { description: "SERVICE_UNAVAILABLE — ошибка БД, в том числе на commit; DAY_CONTENT_MISSING" }
@@ -468,7 +468,7 @@ paths:
     put:
       summary: "Отметка блока дня (day.py:905); только typ=participant; тело и ответ — components.schemas.DayMark; повтор или смена value — UPSERT, тот же 200, время первой отметки не меняется; успех 200 (status_code в декораторе day.py:905 не задан)"
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DayMark" } } } }
-      responses: { "401": { $ref: "#/components/responses/Unauthorized" }, "403": { $ref: "#/components/responses/Forbidden" }, "404": { description: "PARTICIPANT_NOT_FOUND" }, "409": { description: "DAY_NOT_STARTED / DAY_NOT_ACTIVE / DAY_CLOSED / DAY_ALREADY_SUBMITTED" }, "200": { description: "отметка сохранена или повтор", content: { application/json: { schema: { $ref: "#/components/schemas/DayMark" } } } }, "422": { description: "BLOCK_NOT_IN_DAY / невалидное тело" }, "429": { $ref: "#/components/responses/RateLimited" }, "503": { description: "SERVICE_UNAVAILABLE — ошибка БД; DAY_CONTENT_MISSING" } }
+      responses: { "401": { $ref: "#/components/responses/Unauthorized" }, "403": { $ref: "#/components/responses/Forbidden" }, "404": { description: "PARTICIPANT_NOT_FOUND" }, "409": { description: "DAY_NOT_STARTED / DAY_NOT_ACTIVE / DAY_CLOSED / DAY_ALREADY_SUBMITTED / DAY_BLOCKED_NO_LIVES" }, "200": { description: "отметка сохранена или повтор", content: { application/json: { schema: { $ref: "#/components/schemas/DayMark" } } } }, "422": { description: "BLOCK_NOT_IN_DAY / невалидное тело" }, "429": { $ref: "#/components/responses/RateLimited" }, "503": { description: "SERVICE_UNAVAILABLE — ошибка БД; DAY_CONTENT_MISSING" } }
 
   # ---------------- Паузы (Р-6а, Р-20; R-2026-11-21; course-bot pause-api-a1, pause-api-a2) ----------------
   /miniapp/v1/pause:
