@@ -21,7 +21,7 @@
 - [ШТАБ-тех, З2 п.3] CHECK роли — только 'owner'. Задача moderator расширит CHECK.
 - [ШТАБ-тех, З2 п.4] Первых owner вносит владелец БД вручную на сервере при выкате panel-core-bot. ID в репо не кладём.
 - [канон 17-99 audit, block_17_patch; ШТАБ-тех, З2 п.5] decision — 11 значений канона + dialog_expired + stub_not_ready. Человек не из whitelist → ignored, actor_role NULL.
-- В3 = А [Автор 27.12 → DECISIONS, R-2026-12-27; против 17-99 idempotency: ttl_financial_h 24, ttl_other_h 1]: ключ повтора команд Панели бессрочный.
+- В4 = А [Автор 27.12 → DECISIONS, R-2026-12-27; против 17-99 idempotency: ttl_financial_h 24, ttl_other_h 1]: ключ повтора команд Панели бессрочный.
 - [ШТАБ-тех, З2 п.8] reason — до 500 знаков; в params нет ПДн и текстов сообщений.
 - [ШТАБ-тех, З2 п.12] Модель в app/db/models.py не нужна.
 
