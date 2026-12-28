@@ -47,7 +47,7 @@
    замени на (отступ в файле — 4 пробела, как у соседних строк):
         key_ttl: none
         repeat: returns_previous_result
-3. architecture/17-author-panel.md и 17-02 — ttl и формул ключа нет (Git Bash ШТАБа @668fccc): правка не нужна.
+3. architecture/17/17-02-ux-hard-confirm.md — есть третья формула ключа («хэш от актора, домена, ключевых параметров, `client_op_id`, окна»): правка — panel-core-bot §4. ttl нет. Ошибка ШТАБа 27.12: grep искал только латиницу.
 
 ## 5. ЧТО ПРОЧИТАТЬ (КОДЕР)
 - База: docs/process/CODER.md (размер даст ШТАБ), docs/process/PACK.md 12,9 КБ, AGENT-BRIEF.md 17,3 КБ, docs/process/CANON-CHECK.md 4,9 КБ.
@@ -167,7 +167,7 @@ AGENT-BRIEF §3. Не менять: apps/api/app/**, apps/bot/**, docs/architect
 ## 15. Не проверено — сверяет ШТАБ
 До старта КОДЕРА:
 - [закрыт 27.12 @668fccc: OVERRIDES молчит; retention forever — B17:537, B17:543, I1:193–201] Нормы об аудите и whitelist в normative (B17-admin-panel-patch, I1, I2, I3, I4, errata) и OVERRIDES.yaml.
-- [закрыт 27.12 @668fccc: ttl и формул ключа нет] Строки раздела 4 п.3 в 17-author-panel.md; нет ли в 17-02 третьей формулы ключа (panel-1 §8 п.7).
+- [исправлено 28.12: в 17-02 третья формула есть — правка DOCS по panel-core-bot §4; ttl нет] Строки раздела 4 п.3 в 17-author-panel.md; нет ли в 17-02 третьей формулы ключа (panel-1 §8 п.7).
 - [закрыт 27.12 @668fccc: :74 сравнивает только с TABLES_DROP_ORDER — тест не задет] Сверяет ли apps/api/tests/test_migration_init.py полный список таблиц после отката.
 До карточки panel-core-bot:
 - Может ли проектор отклонить событие, когда в аудите уже executed.
