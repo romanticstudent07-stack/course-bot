@@ -1,7 +1,7 @@
 """Миграции ⇔ модели ⇔ живая схема. Нужен DATABASE_URL.
 
 - после upgrade head таблицы = apps/api/tests/expected_tables.txt (тот же список, что в CI);
-- цикл: head → 0024 (без panel_whitelist и panel_audit) → 0021 (без security_events) → 0018 (ещё и без life_writeoffs) → 0017 (ещё и без participant_pauses и pause_budgets) → 0015 (ещё и без support_questions) → 0014 (ещё и без onboarding_form) → 0013 (ещё и без measurements_log)
+- цикл: head → 0024 (без panel_whitelist, panel_audit и panel_dialogs) → 0021 (без security_events) → 0018 (ещё и без life_writeoffs) → 0017 (ещё и без participant_pauses и pause_budgets) → 0015 (ещё и без support_questions) → 0014 (ещё и без onboarding_form) → 0013 (ещё и без measurements_log)
   → 0010 (без reflections_log) → 0009 (без access_grants)
   → 0007 (ещё и без day_marks)
   → 0006 (ещё и без idempotency_keys)
@@ -40,7 +40,7 @@ TABLES_0017 = {"support_questions"}
 TABLES_0018 = ("participant_pauses", "pause_budgets")
 TABLES_0019 = ("life_writeoffs",)
 TABLES_0022 = ("security_events",)
-TABLES_0025 = ("panel_whitelist", "panel_audit")
+TABLES_0025 = ("panel_whitelist", "panel_audit", "panel_dialogs")
 
 _COUNT_SQL = text(
     "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> 'alembic_version'"
@@ -79,7 +79,7 @@ def test_expected_tables_file_includes_0001():
 
 
 def test_expected_tables_count_after_0022():
-    assert len(_expected_tables()) == 26
+    assert len(_expected_tables()) == 27
     assert set(TABLES_0025) <= _expected_tables()
     assert set(TABLES_0022) <= _expected_tables()
     assert set(TABLES_0019) <= _expected_tables()

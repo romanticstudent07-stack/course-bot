@@ -44,3 +44,4 @@ security_events
 # 0025_panel_core
 panel_whitelist
 panel_audit
+panel_dialogs

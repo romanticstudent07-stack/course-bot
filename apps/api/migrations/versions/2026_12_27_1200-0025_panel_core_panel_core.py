@@ -1,27 +1,35 @@
-"""0025_panel_core: panel_whitelist, panel_audit и права ролей (panel-core-db).
+"""0025_panel_core: panel_whitelist, panel_audit, panel_dialogs и права ролей (panel-core-db).
 
 Revision ID: 0025_panel_core
 Revises: 0024_tone_dry
 Create Date: 2026-12-27 12:00:00
 
-R-2026-12-27: в Панели Автора работает только owner (В1), ключ повтора команд бессрочный (В4).
+Три таблицы. R-2026-12-27: в Панели Автора работает только owner (В1), ключ повтора команд
+бессрочный (В4).
 - panel_whitelist: кто может работать в Панели. Первых owner вносит владелец БД вручную
   на сервере; ID в репо не кладём.
 - panel_audit: журнал команд Панели, хранится бессрочно. pid без FK. Человек не из whitelist —
   decision 'ignored', actor_role NULL. В params и reason нет ПДн и текстов сообщений.
 - panel_audit_executed_key_uq: одна строка 'executed' на operation_key; строки с другими
   decision тот же ключ не занимают.
+- panel_dialogs: состояние мастера Панели (17-99 NR_17_19, выбран PG). Рабочая таблица: строка
+  удаляется после «Да», «Отмена» или истечения срока. pid uuid без FK, как в panel_audit.
+- panel_dialogs_active_uq: один активный мастер на (actor_id, cmd, pid); pid NULL считается
+  одним значением (нулевой uuid). Срок индекс не проверяет: просроченная строка занимает
+  место, пока её не удалят.
 
 Права (одна строка — одно право, выдаются одним циклом):
 - app_bot: SELECT panel_whitelist; INSERT 11 колонок panel_audit (без id и created_at);
   SELECT (id, operation_key, decision, params, created_at) — для ON CONFLICT, RETURNING
   и прошлого результата; USAGE panel_audit_id_seq.
+- app_bot: SELECT, INSERT, UPDATE, DELETE panel_dialogs; остальным ролям на неё — ничего.
 - audit_reader: SELECT panel_audit.
-UPDATE, DELETE и TRUNCATE не выданы никому; у app_api и app_projector прав на таблицы нет.
+UPDATE, DELETE и TRUNCATE на panel_whitelist и panel_audit не выданы никому; у app_api
+и app_projector прав на три таблицы нет.
 Права по умолчанию и общая роль не используются. Роли создаются, если их нет (как в 0022).
-downgrade: DROP индекса и обеих таблиц (права уходят с таблицами, журнал удаляется);
+downgrade: DROP индексов и трёх таблиц (права уходят с таблицами, журнал удаляется);
 роли не удаляются.
-Таблиц после миграции — 26.
+Таблиц после миграции — 27.
 """
 from collections.abc import Sequence
 
@@ -36,7 +44,11 @@ depends_on: str | Sequence[str] | None = None
 
 WHITELIST = "panel_whitelist"
 AUDIT = "panel_audit"
+DIALOGS = "panel_dialogs"
 INDEX = "panel_audit_executed_key_uq"
+DIALOGS_INDEX = "panel_dialogs_active_uq"
+# Замена NULL в уникальном индексе panel_dialogs: мастер без участника.
+NO_PID = "00000000-0000-0000-0000-000000000000"
 ROLES: tuple[str, ...] = ("app_bot", "audit_reader")
 
 # 11 значений канона (17-99 audit, block_17_patch) + dialog_expired и stub_not_ready.
@@ -94,6 +106,23 @@ AUDIT_CHECKS: tuple[tuple[str, str], ...] = (
     ),
 )
 
+# З2 ШТАБа 28.12; dialog_id — 17-99 dialog_id_short (12–16 знаков base62).
+DIALOGS_CHECKS: tuple[tuple[str, str], ...] = (
+    (
+        "ck_panel_dialogs_dialog_id",
+        "dialog_id IS NOT NULL AND char_length(dialog_id) BETWEEN 12 AND 16 "
+        "AND dialog_id ~ '^[0-9A-Za-z]+$'",
+    ),
+    ("ck_panel_dialogs_actor_id", "actor_id IS NOT NULL AND actor_id > 0"),
+    ("ck_panel_dialogs_cmd", "cmd IS NOT NULL AND char_length(cmd) BETWEEN 1 AND 64"),
+    ("ck_panel_dialogs_step", "step IS NOT NULL AND step >= 0"),
+    ("ck_panel_dialogs_params", "params IS NOT NULL AND jsonb_typeof(params) = 'object'"),
+    (
+        "ck_panel_dialogs_expires_at",
+        "expires_at IS NOT NULL AND created_at IS NOT NULL AND expires_at > created_at",
+    ),
+)
+
 # (право, объект, роль); одна строка — одно (колоночное) право.
 PRIVILEGES: tuple[tuple[str, str, str], ...] = (
     ("SELECT", "TABLE panel_whitelist", "app_bot"),
@@ -110,6 +139,10 @@ PRIVILEGES: tuple[tuple[str, str, str], ...] = (
     ),
     ("USAGE", "SEQUENCE panel_audit_id_seq", "app_bot"),
     ("SELECT", "TABLE panel_audit", "audit_reader"),
+    ("SELECT", "TABLE panel_dialogs", "app_bot"),
+    ("INSERT", "TABLE panel_dialogs", "app_bot"),
+    ("UPDATE", "TABLE panel_dialogs", "app_bot"),
+    ("DELETE", "TABLE panel_dialogs", "app_bot"),
 )
 
 
@@ -174,6 +207,35 @@ def upgrade() -> None:
         unique=True,
         postgresql_where=sa.text("decision = 'executed'"),
     )
+    op.create_table(
+        DIALOGS,
+        sa.Column("dialog_id", sa.Text(), primary_key=True),
+        sa.Column("actor_id", sa.BigInteger(), nullable=False),
+        sa.Column("cmd", sa.Text(), nullable=False),
+        sa.Column("pid", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("step", sa.SmallInteger(), nullable=False, server_default=sa.text("0")),
+        sa.Column(
+            "params",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.text("now()"),
+        ),
+        sa.PrimaryKeyConstraint("dialog_id", name="panel_dialogs_pkey"),
+        *(sa.CheckConstraint(condition, name=name) for name, condition in DIALOGS_CHECKS),
+    )
+    op.create_index(
+        DIALOGS_INDEX,
+        DIALOGS,
+        ["actor_id", "cmd", sa.text(f"COALESCE(pid, '{NO_PID}'::uuid)")],
+        unique=True,
+    )
     for role in ROLES:
         _create_role_if_missing(role)
     for privilege, target, role in PRIVILEGES:
@@ -181,6 +243,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_index(DIALOGS_INDEX, table_name=DIALOGS)
+    op.drop_table(DIALOGS)
     op.drop_index(INDEX, table_name=AUDIT)
     op.drop_table(AUDIT)
     op.drop_table(WHITELIST)

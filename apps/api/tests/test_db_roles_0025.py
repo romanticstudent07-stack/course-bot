@@ -1,12 +1,16 @@
-"""panel-core-db: миграция 0025_panel_core — panel_whitelist, panel_audit и права ролей.
+"""panel-core-db: миграция 0025_panel_core — panel_whitelist, panel_audit, panel_dialogs, права.
 
 Статические тесты (1) идут без БД. Тесты с БД — только в CI (соединение CI — суперпользователь,
 оно делает SET LOCAL ROLE). Отказы по правам — SQLSTATE 42501. Изоляция — новый pid uuid4 и свой
-operation_key в каждом тесте; строки panel_whitelist — только в транзакции с rollback.
-ID в тестах вымышленные. Тест downgrade — последним в файле; в finally схема на head.
+operation_key в каждом тесте; строки panel_whitelist и panel_dialogs — только в транзакции
+с rollback. ID в тестах вымышленные.
+UPDATE и DELETE запрещены всем только на panel_whitelist и panel_audit; panel_dialogs — рабочая
+таблица, app_bot её меняет и чистит.
+Тест downgrade — последним в файле; в finally схема на head.
 """
 import importlib.util
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -20,6 +24,7 @@ MIGRATION_0025 = next((API_DIR / "migrations" / "versions").glob("*0025_panel_co
 
 WL = "panel_whitelist"
 AU = "panel_audit"
+DL = "panel_dialogs"
 SEQ = "panel_audit_id_seq"
 FAKE_OWNER_ID = 900000001
 
@@ -38,6 +43,10 @@ EXPECTED_PRIVILEGES_0025: tuple[tuple[str, str, str], ...] = (
     ),
     ("USAGE", "SEQUENCE panel_audit_id_seq", "app_bot"),
     ("SELECT", "TABLE panel_audit", "audit_reader"),
+    ("SELECT", "TABLE panel_dialogs", "app_bot"),
+    ("INSERT", "TABLE panel_dialogs", "app_bot"),
+    ("UPDATE", "TABLE panel_dialogs", "app_bot"),
+    ("DELETE", "TABLE panel_dialogs", "app_bot"),
 )
 
 EXPECTED_DECISIONS = (
@@ -113,6 +122,11 @@ PRIVILEGE_CHECKS_0025: tuple[tuple[str, str, bool], ...] = (
     ("bot-au-truncate", _table("app_bot", AU, "TRUNCATE"), False),
     ("bot-seq-usage", _seq("app_bot", "USAGE"), True),
     ("bot-seq-update", _seq("app_bot", "UPDATE"), False),
+    *(
+        (f"bot-dl-{v.lower()}", _table("app_bot", DL, v), True)
+        for v in ("SELECT", "INSERT", "UPDATE", "DELETE")
+    ),
+    ("bot-dl-truncate", _table("app_bot", DL, "TRUNCATE"), False),
     ("audit-au-select", _table("audit_reader", AU, "SELECT"), True),
     *((f"audit-au-{v.lower()}", _any("audit_reader", AU, v), False) for v in ("INSERT", "UPDATE")),
     *(
@@ -120,23 +134,25 @@ PRIVILEGE_CHECKS_0025: tuple[tuple[str, str, bool], ...] = (
         for v in ("DELETE", "TRUNCATE")
     ),
     *(
-        (f"audit-wl-{v.lower()}", _any("audit_reader", WL, v), False)
+        (f"audit-{t}-{v.lower()}", _any("audit_reader", t, v), False)
+        for t in (WL, DL)
         for v in ("SELECT", "INSERT", "UPDATE")
     ),
     *(
-        (f"audit-wl-{v.lower()}", _table("audit_reader", WL, v), False)
+        (f"audit-{t}-{v.lower()}", _table("audit_reader", t, v), False)
+        for t in (WL, DL)
         for v in ("DELETE", "TRUNCATE")
     ),
     *(
         (f"{r}-{t}-{v.lower()}", _any(r, t, v), False)
         for r in ("app_api", "app_projector", "public")
-        for t in (WL, AU)
+        for t in (WL, AU, DL)
         for v in ("SELECT", "INSERT", "UPDATE")
     ),
     *(
         (f"{r}-{t}-{v.lower()}", _table(r, t, v), False)
         for r in ("app_api", "app_projector", "public")
-        for t in (WL, AU)
+        for t in (WL, AU, DL)
         for v in ("DELETE", "TRUNCATE")
     ),
     *((f"{r}-seq", _seq(r, "USAGE"), False) for r in ("app_api", "app_projector", "public")),
@@ -193,6 +209,28 @@ BAD_AUDIT: tuple[tuple[str, str, object, str | None], ...] = (
     ("executed-no-key", "operation_key", None, "ck_panel_audit_executed"),
 )
 
+LONG_AGO = datetime(2020, 1, 1, tzinfo=timezone.utc)
+
+BAD_DIALOGS: tuple[tuple[str, str, object, str | None], ...] = (
+    ("dialog-null", "dialog_id", None, None),
+    ("dialog-11", "dialog_id", "a" * 11, "ck_panel_dialogs_dialog_id"),
+    ("dialog-17", "dialog_id", "a" * 17, "ck_panel_dialogs_dialog_id"),
+    ("dialog-dash", "dialog_id", "abcdef-123456", "ck_panel_dialogs_dialog_id"),
+    ("actor-null", "actor_id", None, None),
+    ("actor-0", "actor_id", 0, "ck_panel_dialogs_actor_id"),
+    ("actor-neg", "actor_id", -1, "ck_panel_dialogs_actor_id"),
+    ("cmd-null", "cmd", None, None),
+    ("cmd-empty", "cmd", "", "ck_panel_dialogs_cmd"),
+    ("cmd-65", "cmd", "x" * 65, "ck_panel_dialogs_cmd"),
+    ("step-null", "step", None, None),
+    ("step-neg", "step", -1, "ck_panel_dialogs_step"),
+    ("params-null", "params", None, None),
+    ("params-array", "params", "[]", "ck_panel_dialogs_params"),
+    ("expires-null", "expires_at", None, None),
+    ("expires-past", "expires_at", LONG_AGO, "ck_panel_dialogs_expires_at"),
+    ("created-null", "created_at", None, None),
+)
+
 
 def _load_migration():
     spec = importlib.util.spec_from_file_location("mig_0025_panel_core", MIGRATION_0025)
@@ -227,6 +265,19 @@ def _audit_row(**changes) -> dict:
         "operation_key": _key(),
         "schema_version": 1,
         "compensates": None,
+    }
+    row.update(changes)
+    return row
+
+
+def _dialog_row(**changes) -> dict:
+    """Правильная строка мастера; step, params и created_at — из DEFAULT."""
+    row = {
+        "dialog_id": uuid.uuid4().hex[:16],
+        "actor_id": FAKE_OWNER_ID,
+        "cmd": "test_cmd",
+        "pid": uuid.uuid4(),
+        "expires_at": datetime.now(timezone.utc) + timedelta(hours=1),
     }
     row.update(changes)
     return row
@@ -381,6 +432,17 @@ def test_audit_checks_0025(db_engine, name, field, value, constraint):
     _assert_rejected(info.value, constraint)
 
 
+@pytest.mark.parametrize(
+    ("name", "field", "value", "constraint"), BAD_DIALOGS, ids=[b[0] for b in BAD_DIALOGS]
+)
+def test_dialogs_checks_0025(db_engine, name, field, value, constraint):
+    with db_engine.connect() as conn:
+        with pytest.raises(IntegrityError) as info:
+            _insert(conn, DL, _dialog_row(**{field: value}))
+        conn.rollback()
+    _assert_rejected(info.value, constraint)
+
+
 # 6. Допустимые значения и границы.
 def test_whitelist_owner_visible_to_bot_0025(db_engine):
     row = {"tg_user_id": FAKE_OWNER_ID, "role": "owner", "added_by": FAKE_OWNER_ID}
@@ -436,24 +498,95 @@ def test_each_decision_accepted_0025(db_engine, decision):
     assert _count(db_engine, row["operation_key"], decision) == 1
 
 
-# 7. ПОСЛЕДНИМ: downgrade до 0024 — обеих таблиц нет; в finally head.
+# 7. panel_dialogs: работа app_bot и один активный мастер.
+def test_bot_dialog_lifecycle_0025(db_engine):
+    """INSERT → SELECT (DEFAULT) → UPDATE → DELETE под app_bot."""
+    row = _dialog_row()
+    key = {"d": row["dialog_id"]}
+    with db_engine.connect() as conn:
+        conn.execute(text("SET LOCAL ROLE app_bot"))
+        _insert(conn, DL, row)
+        saved = conn.execute(
+            text("SELECT pid, step, params, created_at FROM panel_dialogs WHERE dialog_id = :d"),
+            key,
+        ).one()
+        updated = conn.execute(
+            text(
+                "UPDATE panel_dialogs SET step = 1, params = CAST('{\"n\": 1}' AS jsonb) "
+                "WHERE dialog_id = :d"
+            ),
+            key,
+        ).rowcount
+        deleted = conn.execute(
+            text("DELETE FROM panel_dialogs WHERE dialog_id = :d AND step = 1"), key
+        ).rowcount
+        conn.rollback()
+    assert (saved.pid, saved.step, saved.params) == (row["pid"], 0, {})
+    assert saved.created_at is not None
+    assert (updated, deleted) == (1, 1)
+
+
+def test_api_cannot_read_dialogs_0025(db_engine):
+    with db_engine.connect() as conn:
+        conn.execute(text("SET LOCAL ROLE app_api"))
+        with pytest.raises(DBAPIError) as info:
+            conn.execute(text("SELECT dialog_id FROM panel_dialogs"))
+        conn.rollback()
+    assert info.value.orig.sqlstate == "42501"
+
+
+@pytest.mark.parametrize("pid", (uuid.uuid4(), None), ids=("pid", "pid-null"))
+def test_second_active_dialog_rejected_0025(db_engine, pid):
+    with db_engine.connect() as conn:
+        _insert(conn, DL, _dialog_row(pid=pid))
+        with pytest.raises(IntegrityError) as info:
+            _insert(conn, DL, _dialog_row(pid=pid))
+        conn.rollback()
+    assert info.value.orig.sqlstate == "23505"
+    assert info.value.orig.diag.constraint_name == "panel_dialogs_active_uq"
+
+
+def test_other_dialogs_accepted_0025(db_engine):
+    """Другой участник, команда или actor — отдельный мастер; dialog_id 12 знаков годится."""
+    pid = uuid.uuid4()
+    rows = (
+        _dialog_row(pid=pid),
+        _dialog_row(pid=None),
+        _dialog_row(pid=uuid.uuid4(), dialog_id=uuid.uuid4().hex[:12]),
+        _dialog_row(pid=pid, cmd="c" * 64),
+        _dialog_row(pid=pid, actor_id=FAKE_OWNER_ID + 1),
+    )
+    with db_engine.connect() as conn:
+        for row in rows:
+            _insert(conn, DL, row)
+        found = conn.execute(
+            text("SELECT count(*) FROM panel_dialogs WHERE dialog_id = ANY(:ids)"),
+            {"ids": [row["dialog_id"] for row in rows]},
+        ).scalar_one()
+        conn.rollback()
+    assert found == len(rows)
+
+
+# 8. ПОСЛЕДНИМ: downgrade до 0024 — трёх таблиц нет; в finally head.
 def test_downgrade_0025(migrated_db):
     from alembic import command
 
     cfg = _alembic_config()
     tables = text(
-        "SELECT to_regclass('panel_whitelist') IS NOT NULL, to_regclass('panel_audit') IS NOT NULL"
+        "SELECT to_regclass('panel_whitelist') IS NOT NULL, "
+        "to_regclass('panel_audit') IS NOT NULL, "
+        "to_regclass('panel_dialogs') IS NOT NULL"
     )
     engine = create_engine(migrated_db)
     try:
         with engine.connect() as conn:
-            assert tuple(conn.execute(tables).one()) == (True, True)
+            assert tuple(conn.execute(tables).one()) == (True, True, True)
         command.downgrade(cfg, "0024_tone_dry")
         with engine.connect() as conn:
-            assert tuple(conn.execute(tables).one()) == (False, False)
+            assert tuple(conn.execute(tables).one()) == (False, False, False)
         command.upgrade(cfg, "head")
         with engine.connect() as conn:
-            assert tuple(conn.execute(tables).one()) == (True, True)
+            assert tuple(conn.execute(tables).one()) == (True, True, True)
     finally:
         command.upgrade(cfg, "head")
         engine.dispose()
