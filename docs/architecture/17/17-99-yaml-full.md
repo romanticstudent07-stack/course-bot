@@ -184,9 +184,8 @@ block_17:
     one_shot_ops: [refund, admin_remove, admin_role, pause_grant]
     one_shot_key: "hash(actor_id, cmd, resource_id)"        # params EXCLUDED
     repeatable_key: "hash(actor_id, cmd, participant_id, dialog_id)"
-    ttl_financial_h: 24
-    ttl_other_h: 1
-    repeat_within_ttl: returns_previous_result
+    key_ttl: none
+    repeat: returns_previous_result
     storage: b14_durable
 
   refund_saga:
