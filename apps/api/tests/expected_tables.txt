@@ -41,3 +41,6 @@ pause_budgets
 life_writeoffs
 # 0022_security_events
 security_events
+# 0025_panel_core
+panel_whitelist
+panel_audit
