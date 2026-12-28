@@ -1,5 +1,7 @@
 """Реестр команд Панели (bot/panel_registry.py) и его сверка с каноном.
 
+Правило сверки: COMMANDS = имена реестра канона − role: any + pause_grant.
+
 PyYAML в зависимостях бота нет, поэтому реестр канона разбирается построчно
 регулярными выражениями. Незнакомый формат строки роняет тест, а не пропускается.
 """
@@ -8,6 +10,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -18,6 +21,8 @@ CANON_PATH = REPO_ROOT / "docs/architecture/build/bot-commands-registry.yaml"
 
 ITEM_RE = re.compile(r"^\s*-\s+name:")
 NAME_RE = re.compile(r'^\s*-\s+name:\s*"/([a-z0-9_]+)"\s*(?:#.*)?$')
+ROLE_LINE_RE = re.compile(r"^\s+role:")
+ROLE_RE = re.compile(r"^\s+role:\s*(\[[a-z_, ]+\]|[a-z_]+)\s*(?:#.*)?$")
 CONFIRM_RE = re.compile(r"^\s+(hard_confirm|hard_confirm_phrase):\s*(\S+)")
 
 # Имена, которых в каноне может не быть (R-2026-12-27, В2).
@@ -32,40 +37,66 @@ NR_17_6_FORCED: set[str] = set()
 
 LEGACY_NAMES = {"access_grant", "access_deny", "life", "revive", "card"}
 
-# view_change_map в реестре канона нет, поэтому её нет и в COMMANDS.
-PRIVACY_NAMES = {"card", "legal"}
+# 17-99 audit.privacy_152fz.views.
+PRIVACY_NAMES = {"card", "legal", "graph"}
 
 
-def _read_canon() -> dict[str, str]:
-    """Имя команды канона (без «/») -> ожидаемый вид подтверждения."""
-    fields: dict[str, dict[str, bool]] = {}
+class CanonCommand(NamedTuple):
+    """Команда канона: роли и ожидаемый вид подтверждения."""
+
+    roles: frozenset[str]
+    confirm: str
+
+
+def _read_canon() -> dict[str, CanonCommand]:
+    """Все команды реестра канона по имени (без «/»)."""
+    flags: dict[str, dict[str, bool]] = {}
+    roles: dict[str, frozenset[str]] = {}
     current: str | None = None
     for line in CANON_PATH.read_text(encoding="utf-8").splitlines():
         if ITEM_RE.match(line):
             name_match = NAME_RE.match(line)
             assert name_match, f"не разобрано имя команды: {line!r}"
             current = name_match.group(1)
-            assert current not in fields, f"имя в каноне повторяется: {current}"
-            fields[current] = {}
+            assert current not in flags, f"имя в каноне повторяется: {current}"
+            flags[current] = {}
+            continue
+        if current is None:
+            continue
+        if ROLE_LINE_RE.match(line):
+            role_match = ROLE_RE.match(line)
+            assert role_match, f"{current}: не разобрана роль: {line!r}"
+            roles[current] = frozenset(re.findall(r"[a-z_]+", role_match.group(1)))
             continue
         confirm_match = CONFIRM_RE.match(line)
-        if confirm_match and current is not None:
+        if confirm_match:
             key, value = confirm_match.groups()
             assert value in ("true", "false"), f"{current}: не разобрано {line!r}"
-            fields[current][key] = value == "true"
+            flags[current][key] = value == "true"
 
-    assert fields, "в реестре канона не найдено ни одной команды"
+    assert flags, "в реестре канона не найдено ни одной команды"
 
-    result: dict[str, str] = {}
-    for name, flags in fields.items():
-        assert "hard_confirm" in flags, f"{name}: в каноне нет поля hard_confirm"
-        if flags.get("hard_confirm_phrase", False):
-            result[name] = reg.CONFIRM_PHRASE
-        elif flags["hard_confirm"]:
-            result[name] = reg.CONFIRM_TWO_STEP
+    result: dict[str, CanonCommand] = {}
+    for name, values in flags.items():
+        assert name in roles, f"{name}: в каноне нет поля role"
+        assert "hard_confirm" in values, f"{name}: в каноне нет поля hard_confirm"
+        if values.get("hard_confirm_phrase", False):
+            confirm = reg.CONFIRM_PHRASE
+        elif values["hard_confirm"]:
+            confirm = reg.CONFIRM_TWO_STEP
         else:
-            result[name] = reg.CONFIRM_NONE
+            confirm = reg.CONFIRM_NONE
+        result[name] = CanonCommand(roles=roles[name], confirm=confirm)
     return result
+
+
+def _read_panel_canon() -> dict[str, CanonCommand]:
+    """Команды канона, относящиеся к Панели: без role: any."""
+    return {
+        name: command
+        for name, command in _read_canon().items()
+        if "any" not in command.roles
+    }
 
 
 def test_canon_file_exists() -> None:
@@ -73,19 +104,35 @@ def test_canon_file_exists() -> None:
 
 
 def test_names_match_canon() -> None:
-    canon = set(_read_canon())
+    canon = set(_read_panel_canon())
     code = set(reg.COMMANDS)
     missing = sorted(canon - code)
     extra = sorted(code - canon - ALLOWED_EXTRA)
     assert not missing and not extra, (
         f"есть в каноне, нет в COMMANDS: {missing}; "
-        f"есть в COMMANDS, нет в каноне: {extra}"
+        f"есть в COMMANDS, нет в каноне Панели: {extra}"
     )
+    assert "pause_grant" in code
+
+
+def test_no_role_any_commands() -> None:
+    participant = {
+        name for name, command in _read_canon().items() if "any" in command.roles
+    }
+    assert participant, "в каноне не найдено ни одной команды с role: any"
+    assert sorted(participant & set(reg.COMMANDS)) == []
+
+
+@pytest.mark.parametrize("name", ["start", "help", "support"])
+def test_get_participant_command_returns_none(name: str) -> None:
+    assert reg.get(name) is None
 
 
 def test_confirm_matches_canon() -> None:
     forced = TWO_STEP_ALWAYS | NR_17_6_FORCED
-    expected = _read_canon()
+    expected = {
+        name: command.confirm for name, command in _read_panel_canon().items()
+    }
     expected.update({name: reg.CONFIRM_TWO_STEP for name in forced})
     actual = {name: command.confirm for name, command in reg.COMMANDS.items()}
     assert actual == expected

@@ -4,6 +4,9 @@
 сверяет с каноном tests/test_panel_registry.py
 (docs/architecture/build/bot-commands-registry.yaml).
 
+Команды канона с role: any (start, help, support) — команды участника, а не Панели.
+Сюда они не входят.
+
 Роли канона сюда не переносятся: в Панели работает только owner
 (docs/decisions/R-2026-12-27.md, В1).
 
@@ -37,7 +40,6 @@ class PanelCommand:
 # Порядок — как в реестре канона, pause_grant последней.
 _ALL: tuple[PanelCommand, ...] = (
     # Жизненный цикл
-    PanelCommand("start", CONFIRM_NONE, STUB),
     PanelCommand("pause_author", CONFIRM_NONE, STUB),
     PanelCommand("unpause_author", CONFIRM_TWO_STEP, STUB),
     PanelCommand("revive", CONFIRM_TWO_STEP, LEGACY),
@@ -60,7 +62,7 @@ _ALL: tuple[PanelCommand, ...] = (
     PanelCommand("approve", CONFIRM_NONE, STUB),
     PanelCommand("revert", CONFIRM_TWO_STEP, STUB),
     PanelCommand("panic_maintenance", CONFIRM_PHRASE, STUB),
-    PanelCommand("graph", CONFIRM_NONE, STUB),
+    PanelCommand("graph", CONFIRM_NONE, STUB, privacy_view=True),
     PanelCommand("graph_review", CONFIRM_NONE, STUB),
     PanelCommand("announce", CONFIRM_TWO_STEP, STUB),
     # Правовое
@@ -68,8 +70,6 @@ _ALL: tuple[PanelCommand, ...] = (
     PanelCommand("consent_export", CONFIRM_TWO_STEP, STUB),
     PanelCommand("privacy_report", CONFIRM_NONE, STUB),
     # Служебное
-    PanelCommand("help", CONFIRM_NONE, STUB),
-    PanelCommand("support", CONFIRM_NONE, STUB),
     PanelCommand("whoami", CONFIRM_NONE, STUB),
     PanelCommand("version", CONFIRM_NONE, STUB),
     PanelCommand("features", CONFIRM_NONE, STUB),
