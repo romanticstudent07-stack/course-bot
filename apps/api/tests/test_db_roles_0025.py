@@ -27,6 +27,7 @@ AU = "panel_audit"
 DL = "panel_dialogs"
 SEQ = "panel_audit_id_seq"
 FAKE_OWNER_ID = 900000001
+JSONB_COLUMNS = ("params", "expected_state")
 
 EXPECTED_PRIVILEGES_0025: tuple[tuple[str, str, str], ...] = (
     ("SELECT", "TABLE panel_whitelist", "app_bot"),
@@ -121,6 +122,7 @@ PRIVILEGE_CHECKS_0025: tuple[tuple[str, str, bool], ...] = (
     ("bot-au-delete", _table("app_bot", AU, "DELETE"), False),
     ("bot-au-truncate", _table("app_bot", AU, "TRUNCATE"), False),
     ("bot-seq-usage", _seq("app_bot", "USAGE"), True),
+    ("bot-seq-select", _seq("app_bot", "SELECT"), False),
     ("bot-seq-update", _seq("app_bot", "UPDATE"), False),
     *(
         (f"bot-dl-{v.lower()}", _table("app_bot", DL, v), True)
@@ -132,6 +134,10 @@ PRIVILEGE_CHECKS_0025: tuple[tuple[str, str, bool], ...] = (
     *(
         (f"audit-au-{v.lower()}", _table("audit_reader", AU, v), False)
         for v in ("DELETE", "TRUNCATE")
+    ),
+    *(
+        (f"audit-seq-{v.lower()}", _seq("audit_reader", v), False)
+        for v in ("USAGE", "SELECT")
     ),
     *(
         (f"audit-{t}-{v.lower()}", _any("audit_reader", t, v), False)
@@ -211,24 +217,38 @@ BAD_AUDIT: tuple[tuple[str, str, object, str | None], ...] = (
 
 LONG_AGO = datetime(2020, 1, 1, tzinfo=timezone.utc)
 
-BAD_DIALOGS: tuple[tuple[str, str, object, str | None], ...] = (
-    ("dialog-null", "dialog_id", None, None),
-    ("dialog-11", "dialog_id", "a" * 11, "ck_panel_dialogs_dialog_id"),
-    ("dialog-17", "dialog_id", "a" * 17, "ck_panel_dialogs_dialog_id"),
-    ("dialog-dash", "dialog_id", "abcdef-123456", "ck_panel_dialogs_dialog_id"),
-    ("actor-null", "actor_id", None, None),
-    ("actor-0", "actor_id", 0, "ck_panel_dialogs_actor_id"),
-    ("actor-neg", "actor_id", -1, "ck_panel_dialogs_actor_id"),
-    ("cmd-null", "cmd", None, None),
-    ("cmd-empty", "cmd", "", "ck_panel_dialogs_cmd"),
-    ("cmd-65", "cmd", "x" * 65, "ck_panel_dialogs_cmd"),
-    ("step-null", "step", None, None),
-    ("step-neg", "step", -1, "ck_panel_dialogs_step"),
-    ("params-null", "params", None, None),
-    ("params-array", "params", "[]", "ck_panel_dialogs_params"),
-    ("expires-null", "expires_at", None, None),
-    ("expires-past", "expires_at", LONG_AGO, "ck_panel_dialogs_expires_at"),
-    ("created-null", "created_at", None, None),
+# (имя, изменения правильной строки, имя CHECK; None — отклоняет NOT NULL).
+BAD_DIALOGS: tuple[tuple[str, dict, str | None], ...] = (
+    ("dialog-null", {"dialog_id": None}, None),
+    ("dialog-11", {"dialog_id": "a" * 11}, "ck_panel_dialogs_dialog_id"),
+    ("dialog-17", {"dialog_id": "a" * 17}, "ck_panel_dialogs_dialog_id"),
+    ("dialog-dash", {"dialog_id": "abcdef-123456"}, "ck_panel_dialogs_dialog_id"),
+    ("actor-null", {"actor_id": None}, None),
+    ("actor-0", {"actor_id": 0}, "ck_panel_dialogs_actor_id"),
+    ("actor-neg", {"actor_id": -1}, "ck_panel_dialogs_actor_id"),
+    ("cmd-null", {"cmd": None}, None),
+    ("cmd-empty", {"cmd": ""}, "ck_panel_dialogs_cmd"),
+    ("cmd-65", {"cmd": "x" * 65}, "ck_panel_dialogs_cmd"),
+    ("step-null", {"step": None}, None),
+    ("step-neg", {"step": -1}, "ck_panel_dialogs_step"),
+    ("params-null", {"params": None}, None),
+    ("params-array", {"params": "[]"}, "ck_panel_dialogs_params"),
+    ("schema-null", {"schema_version": None}, None),
+    ("schema-0", {"schema_version": 0}, "ck_panel_dialogs_schema_version"),
+    ("state-null", {"expected_state": None}, None),
+    ("state-array", {"expected_state": "[]"}, "ck_panel_dialogs_expected_state"),
+    ("nonce-null", {"nonce": None}, None),
+    ("nonce-empty", {"nonce": ""}, "ck_panel_dialogs_nonce"),
+    ("nonce-dash", {"nonce": "ab-c"}, "ck_panel_dialogs_nonce"),
+    ("nonce-9", {"nonce": "a" * 9}, "ck_panel_dialogs_nonce"),
+    ("expires-null", {"expires_at": None}, None),
+    ("expires-past", {"expires_at": LONG_AGO}, "ck_panel_dialogs_expires_at"),
+    (
+        "expires-equal",
+        {"created_at": LONG_AGO, "expires_at": LONG_AGO},
+        "ck_panel_dialogs_expires_at",
+    ),
+    ("created-null", {"created_at": None}, None),
 )
 
 
@@ -271,12 +291,14 @@ def _audit_row(**changes) -> dict:
 
 
 def _dialog_row(**changes) -> dict:
-    """Правильная строка мастера; step, params и created_at — из DEFAULT."""
+    """Правильная строка мастера; step, params, expected_state и created_at — из DEFAULT."""
     row = {
         "dialog_id": uuid.uuid4().hex[:16],
         "actor_id": FAKE_OWNER_ID,
         "cmd": "test_cmd",
         "pid": uuid.uuid4(),
+        "schema_version": 1,
+        "nonce": "abcd",
         "expires_at": datetime.now(timezone.utc) + timedelta(hours=1),
     }
     row.update(changes)
@@ -286,7 +308,7 @@ def _dialog_row(**changes) -> dict:
 def _insert(conn, table: str, row: dict) -> None:
     """INSERT ровно тех колонок, что есть в row."""
     columns = ", ".join(row)
-    values = ", ".join("CAST(:params AS jsonb)" if c == "params" else f":{c}" for c in row)
+    values = ", ".join(f"CAST(:{c} AS jsonb)" if c in JSONB_COLUMNS else f":{c}" for c in row)
     conn.execute(text(f"INSERT INTO {table} ({columns}) VALUES ({values})"), row)
 
 
@@ -433,12 +455,12 @@ def test_audit_checks_0025(db_engine, name, field, value, constraint):
 
 
 @pytest.mark.parametrize(
-    ("name", "field", "value", "constraint"), BAD_DIALOGS, ids=[b[0] for b in BAD_DIALOGS]
+    ("name", "changes", "constraint"), BAD_DIALOGS, ids=[b[0] for b in BAD_DIALOGS]
 )
-def test_dialogs_checks_0025(db_engine, name, field, value, constraint):
+def test_dialogs_checks_0025(db_engine, name, changes, constraint):
     with db_engine.connect() as conn:
         with pytest.raises(IntegrityError) as info:
-            _insert(conn, DL, _dialog_row(**{field: value}))
+            _insert(conn, DL, _dialog_row(**changes))
         conn.rollback()
     _assert_rejected(info.value, constraint)
 
@@ -507,7 +529,10 @@ def test_bot_dialog_lifecycle_0025(db_engine):
         conn.execute(text("SET LOCAL ROLE app_bot"))
         _insert(conn, DL, row)
         saved = conn.execute(
-            text("SELECT pid, step, params, created_at FROM panel_dialogs WHERE dialog_id = :d"),
+            text(
+                "SELECT pid, step, params, expected_state, created_at "
+                "FROM panel_dialogs WHERE dialog_id = :d"
+            ),
             key,
         ).one()
         updated = conn.execute(
@@ -522,6 +547,7 @@ def test_bot_dialog_lifecycle_0025(db_engine):
         ).rowcount
         conn.rollback()
     assert (saved.pid, saved.step, saved.params) == (row["pid"], 0, {})
+    assert saved.expected_state == {}
     assert saved.created_at is not None
     assert (updated, deleted) == (1, 1)
 
@@ -546,12 +572,35 @@ def test_second_active_dialog_rejected_0025(db_engine, pid):
     assert info.value.orig.diag.constraint_name == "panel_dialogs_active_uq"
 
 
+@pytest.mark.parametrize("pid", (uuid.uuid4(), None), ids=("pid", "pid-null"))
+def test_bot_replaces_expired_dialog_0025(db_engine, pid):
+    """Просроченный мастер: DELETE и INSERT в одной транзакции под app_bot.
+
+    pid сравнивается через IS NOT DISTINCT FROM: «pid = NULL» строку без участника не найдёт.
+    """
+    old = _dialog_row(pid=pid, created_at=LONG_AGO, expires_at=LONG_AGO + timedelta(hours=1))
+    new = _dialog_row(pid=pid)
+    where = "WHERE actor_id = :a AND cmd = :c AND pid IS NOT DISTINCT FROM :p"
+    place = {"a": old["actor_id"], "c": old["cmd"], "p": pid}
+    with db_engine.connect() as conn:
+        conn.execute(text("SET LOCAL ROLE app_bot"))
+        _insert(conn, DL, old)
+        deleted = conn.execute(text(f"DELETE FROM panel_dialogs {where}"), place).rowcount
+        _insert(conn, DL, new)
+        left = conn.execute(
+            text(f"SELECT dialog_id FROM panel_dialogs {where}"), place
+        ).scalars().all()
+        conn.rollback()
+    assert deleted == 1
+    assert left == [new["dialog_id"]]
+
+
 def test_other_dialogs_accepted_0025(db_engine):
-    """Другой участник, команда или actor — отдельный мастер; dialog_id 12 знаков годится."""
+    """Другой участник, команда или actor — отдельный мастер; границы dialog_id и nonce годятся."""
     pid = uuid.uuid4()
     rows = (
-        _dialog_row(pid=pid),
-        _dialog_row(pid=None),
+        _dialog_row(pid=pid, nonce="a"),
+        _dialog_row(pid=None, nonce="aB3dE6g8"),
         _dialog_row(pid=uuid.uuid4(), dialog_id=uuid.uuid4().hex[:12]),
         _dialog_row(pid=pid, cmd="c" * 64),
         _dialog_row(pid=pid, actor_id=FAKE_OWNER_ID + 1),

@@ -14,9 +14,14 @@ Create Date: 2026-12-27 12:00:00
   decision тот же ключ не занимают.
 - panel_dialogs: состояние мастера Панели (17-99 NR_17_19, выбран PG). Рабочая таблица: строка
   удаляется после «Да», «Отмена» или истечения срока. pid uuid без FK, как в panel_audit.
+  nonce — текущий nonce шага: старая кнопка с ним не совпадёт (NR-17.9).
 - panel_dialogs_active_uq: один активный мастер на (actor_id, cmd, pid); pid NULL считается
-  одним значением (нулевой uuid). Срок индекс не проверяет: просроченная строка занимает
-  место, пока её не удалят.
+  одним значением (нулевой uuid).
+- Просроченная строка держит место в panel_dialogs_active_uq: бот в одной транзакции удаляет её
+  (аудит dialog_timeout) и вставляет новую; брошенные строки бот удаляет после expires_at
+  (panel-core-bot).
+- В params мастера могут быть данные шага, в том числе текст message_via_bot: строка живёт
+  до «Да», «Отмена» или очистки, в panel_audit такие данные не переносятся.
 
 Права (одна строка — одно право, выдаются одним циклом):
 - app_bot: SELECT panel_whitelist; INSERT 11 колонок panel_audit (без id и created_at);
@@ -106,7 +111,8 @@ AUDIT_CHECKS: tuple[tuple[str, str], ...] = (
     ),
 )
 
-# З2 ШТАБа 28.12; dialog_id — 17-99 dialog_id_short (12–16 знаков base62).
+# З2 и З3 ШТАБа 28.12; dialog_id — 17-99 dialog_id_short (12–16 знаков base62);
+# schema_version, expected_state — 17-99 callback_payload_redesign.
 DIALOGS_CHECKS: tuple[tuple[str, str], ...] = (
     (
         "ck_panel_dialogs_dialog_id",
@@ -117,6 +123,16 @@ DIALOGS_CHECKS: tuple[tuple[str, str], ...] = (
     ("ck_panel_dialogs_cmd", "cmd IS NOT NULL AND char_length(cmd) BETWEEN 1 AND 64"),
     ("ck_panel_dialogs_step", "step IS NOT NULL AND step >= 0"),
     ("ck_panel_dialogs_params", "params IS NOT NULL AND jsonb_typeof(params) = 'object'"),
+    ("ck_panel_dialogs_schema_version", "schema_version IS NOT NULL AND schema_version >= 1"),
+    (
+        "ck_panel_dialogs_expected_state",
+        "expected_state IS NOT NULL AND jsonb_typeof(expected_state) = 'object'",
+    ),
+    (
+        "ck_panel_dialogs_nonce",
+        "nonce IS NOT NULL AND char_length(nonce) BETWEEN 1 AND 8 "
+        "AND nonce ~ '^[0-9A-Za-z]+$'",
+    ),
     (
         "ck_panel_dialogs_expires_at",
         "expires_at IS NOT NULL AND created_at IS NOT NULL AND expires_at > created_at",
@@ -220,6 +236,14 @@ def upgrade() -> None:
             nullable=False,
             server_default=sa.text("'{}'::jsonb"),
         ),
+        sa.Column("schema_version", sa.Integer(), nullable=False),
+        sa.Column(
+            "expected_state",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
+        sa.Column("nonce", sa.Text(), nullable=False),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column(
             "created_at",
