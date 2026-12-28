@@ -86,7 +86,7 @@
 - Сейчас бот узнаёт Автора по ACCESS_ADMIN_IDS. Переход на panel_whitelist — panel-core-bot.
 
 ## 8. БД
-revision 0025_panel_core, down_revision 0024_tone_dry. Таблиц после миграции — 26.
+revision 0025_panel_core, down_revision 0024_tone_dry. Таблиц после миграции — 27 (третья — panel_dialogs, З2–З3 ШТАБа, #470).
 
 panel_whitelist:
 - tg_user_id bigint PK, autoincrement=False (иначе SQLAlchemy создаст последовательность)
@@ -125,7 +125,7 @@ downgrade: DROP индекса, panel_audit, panel_whitelist; роли не уд
 ## 9. Тесты
 Задетые, точные правки в apps/api/tests/test_db_models.py:
 - константа TABLES_0025 = ("panel_whitelist", "panel_audit") после TABLES_0022;
-- test_expected_tables_count_after_0022: 24 → 26 и строка assert set(TABLES_0025) <= _expected_tables(); имя функции не менять;
+- test_expected_tables_count_after_0022: 24 → 27 (с panel_dialogs) и строка assert set(TABLES_0025) <= _expected_tables(); имя функции не менять;
 - test_upgrade_downgrade_upgrade_cycle: первым шагом в try, до отката на 0021:
         command.downgrade(cfg, "0024_tone_dry")
         assert _tables(migrated_db) == expected - set(TABLES_0025)  # 0025 не ломает 0024
@@ -147,7 +147,7 @@ downgrade: DROP индекса, panel_audit, panel_whitelist; роли не уд
 Цель: bash tools/check.sh api. Пункты 2–7 и цикл миграций проверяет только CI.
 
 ## 10. Сервер (выкат позже, PLAN §4)
-- Бэкап БД до миграции. После: alembic current → 0025_panel_core; таблиц 26 без alembic_version; обе новые таблицы пустые.
+- Бэкап БД до миграции. После: alembic current → 0025_panel_core; таблиц 27 без alembic_version; три новые таблицы пустые.
 - При выкате panel-core-bot, до запуска нового бота, владелец БД вносит owner; <ID> только на сервере:
         INSERT INTO panel_whitelist (tg_user_id, role, added_by) VALUES (<ID>, 'owner', <ID>);
 - После появления записей аудита downgrade на сервере не делать: он удалит журнал.
