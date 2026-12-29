@@ -165,11 +165,16 @@ def keyboard(dialog_id: str, nonce: str) -> InlineKeyboardMarkup:
 
 
 def split_target(args: str | None) -> tuple[bool, int | None, str]:
-    """«#N остальное» → (True, N, остальное); без «#N» → (False, None, args). N больше bigint → (True, None, …)."""
+    """Цель команды: (цель указана, N, прочий текст).
+
+    «#N остальное» → (True, N, остальное); без «#» в начале → (False, None, args).
+    N больше bigint → (True, None, остальное). Начинается с «#», но не по форме («#42слово», «#», «# 42»)
+    → (True, None, args): цель указана, но не распознана — участника из reply брать нельзя.
+    """
     text = (args or "").strip()
     m = _TARGET_RE.fullmatch(text)
     if m is None:
-        return False, None, text
+        return text.startswith("#"), None, text
     digits, rest = m.group(1), m.group(2) or ""
     if len(digits) > 19 or int(digits) > BIGINT_MAX:
         return True, None, rest
