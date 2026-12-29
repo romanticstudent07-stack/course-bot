@@ -44,6 +44,10 @@ config.card_enabled, своего WARNING не пишет. Ловит тольк
 и ДО роутера доступа, только если config.support_enabled. Не заданы переменные поддержки → один
 WARNING отдельной записью, начинается с «Поддержка выключена» (только имена переменных):
 «…: не заданы …» (выключена) или «… для тем: …» (включена, часть из 8 тем пуста).
+
+Панель Автора (panel-core-bot, bot/panel_handlers.py): роутер подключается последним (перед fallback),
+только если config.panel_enabled. PANEL_ENABLED=true, а другой переменной нет → один WARNING с именами
+переменных; флаг false или пуст → без WARNING. Ловит только WORK_GROUP_ID.
 """
 from __future__ import annotations
 
@@ -59,6 +63,15 @@ from bot.handlers import build_fallback_router, build_router, menu_button
 logger = logging.getLogger(__name__)
 
 OUTBOX_STOP_TIMEOUT = 25
+
+
+def _include_panel(dp: Dispatcher, config: BotConfig, connect) -> None:
+    if config.panel_enabled:
+        from bot.panel_handlers import build_panel_router
+
+        dp.include_router(build_panel_router(config, connect))
+    elif config.panel_flag:
+        logger.warning("Панель выключена: не заданы %s", ", ".join(config.panel_missing_vars()))
 
 
 def build_dispatcher(config: BotConfig, connect=None) -> Dispatcher:
@@ -95,10 +108,12 @@ def build_dispatcher(config: BotConfig, connect=None) -> Dispatcher:
         from bot.access_handlers import build_access_router
 
         dp.include_router(build_access_router(config, connect))
+        _include_panel(dp, config, connect)
     else:
         logger.warning(
             "Доступ по промокоду выключен: не заданы %s", ", ".join(config.access_missing_vars())
         )
+        _include_panel(dp, config, connect)
         dp.include_router(build_fallback_router(config))
 
     @dp.startup()

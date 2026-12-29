@@ -312,3 +312,26 @@ PAUSE_USER_LONG_WARN = "[заглушка] Во время паузы упраж
 PAUSE_USER_ENDING = "[заглушка] Пауза заканчивается: продолжение с {resume} 00:00{zone}."
 # bot.pause_user_ended
 PAUSE_USER_ENDED = "[заглушка] Пауза закончилась."
+
+# --- Панель Автора (panel-core-bot). Заглушки, правит Автор; видны только в Рабочей группе ---
+
+# bot.panel_not_ready
+PANEL_NOT_READY = "Команда пока не готова."
+# bot.panel_try_later
+PANEL_TRY_LATER = "Не получилось. Попробуйте позже."
+# bot.panel_expired
+PANEL_EXPIRED = "Мастер устарел или отменён."
+# bot.panel_stale
+PANEL_STALE = "Данные изменились. Ничего не сделано, начните заново."
+# bot.panel_already
+PANEL_ALREADY = "Уже принято раньше."
+# bot.panel_cancelled
+PANEL_CANCELLED = "Отменено."
+# bot.panel_target_required
+PANEL_TARGET_REQUIRED = "Укажите участника: ответом на сообщение или #номер."
+# bot.panel_place_removed
+PANEL_PLACE_REMOVED = "Команда /place удалена."
+# bot.panel_button_cancel
+PANEL_BUTTON_CANCEL = "Отмена"
+# bot.panel_button_yes
+PANEL_BUTTON_YES = "Да"

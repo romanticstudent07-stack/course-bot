@@ -28,6 +28,10 @@ message_thread_id 8 тем поддержки в WORK_GROUP_ID (topic_code s1…
 вопрос этой темы уходит в DLQ group_not_configured. support_enabled = BOT_DATABASE_URL,
 WORK_GROUP_ID, ACCESS_ADMIN_IDS заданы и задана хотя бы одна тема; иначе роутер ответов ✉️
 не подключается (WARNING «Поддержка выключена…» при старте — только имена переменных).
+
+Панель Автора (panel-core-bot): PANEL_ENABLED — true | false, по умолчанию false; другое → ConfigError.
+panel_enabled = флаг true и заданы BOT_DATABASE_URL, WORK_GROUP_ID. Флаг true, а переменной нет →
+Панель выключена, один WARNING при старте; флаг false → без WARNING.
 """
 from __future__ import annotations
 
@@ -61,6 +65,7 @@ ACCESS_REQUIRED_VARS = ("BOT_DATABASE_URL", "WORK_GROUP_ID", "ACCESS_ADMIN_TOPIC
 GROUP_TOPIC_VARS = ("REFLECTIONS_TOPIC_ID", "REPORTS_TOPIC_ID")
 CARD_REQUIRED_VARS = ("BOT_DATABASE_URL", "WORK_GROUP_ID", "CARDS_TOPIC_ID", "ACCESS_ADMIN_IDS")
 SUPPORT_REQUIRED_VARS = ("BOT_DATABASE_URL", "WORK_GROUP_ID", "ACCESS_ADMIN_IDS")
+PANEL_REQUIRED_VARS = ("BOT_DATABASE_URL", "WORK_GROUP_ID")
 # topic_code -> поле BotConfig с темой поддержки (bot-sup-1)
 SUPPORT_TOPIC_FIELDS = {
     "s1": "support_s1_topic_id",
@@ -93,6 +98,14 @@ def _parse_positive(env, name: str, default: int) -> int:
     if value < 1:
         raise ConfigError(f"{name}: нужно целое число ≥ 1")
     return value
+
+
+def _parse_flag(env, name: str) -> bool:
+    """true | false без учёта регистра. Пусто → False. Другое → ConfigError без значения."""
+    raw = env.get(name, "").strip().lower()
+    if raw not in ("", "true", "false"):
+        raise ConfigError(f"{name}: нужно true или false")
+    return raw == "true"
 
 
 def _parse_ids(env, name: str) -> frozenset[int]:
@@ -138,6 +151,7 @@ class BotConfig:
     support_s6_topic_id: int | None = None
     support_s7_topic_id: int | None = None
     support_other_topic_id: int | None = None
+    panel_flag: bool = False  # PANEL_ENABLED (panel-core-bot)
 
     @property
     def webapp_enabled(self) -> bool:
@@ -207,6 +221,18 @@ class BotConfig:
         missing = set(self.support_missing_vars())
         return not missing.intersection(SUPPORT_REQUIRED_VARS) and bool(self.support_thread_ids())
 
+    def panel_missing_vars(self) -> list[str]:
+        """Имена незаданных переменных Панели (без значений)."""
+        present = {
+            "BOT_DATABASE_URL": bool(self.database_url),
+            "WORK_GROUP_ID": self.work_group_id is not None,
+        }
+        return [name for name in PANEL_REQUIRED_VARS if not present[name]]
+
+    @property
+    def panel_enabled(self) -> bool:
+        return self.panel_flag and not self.panel_missing_vars()
+
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> "BotConfig":
         env = dict(os.environ if env is None else env)
@@ -228,6 +254,7 @@ class BotConfig:
             reflections_topic_id=_parse_int(env, "REFLECTIONS_TOPIC_ID"),
             reports_topic_id=_parse_int(env, "REPORTS_TOPIC_ID"),
             cards_topic_id=_parse_int(env, "CARDS_TOPIC_ID"),
+            panel_flag=_parse_flag(env, "PANEL_ENABLED"),
             **{
                 field_name: _parse_int(env, var)
                 for var, field_name in zip(SUPPORT_TOPIC_VARS, SUPPORT_TOPIC_FIELDS.values())
