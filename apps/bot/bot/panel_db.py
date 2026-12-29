@@ -1,7 +1,8 @@
 """apps/bot/bot/panel_db.py — whitelist, аудит и транзакции ядра Панели (panel-core-bot).
 
-run() — одна транзакция на своём соединении; вместе с подключением не дольше DB_TIMEOUT секунд
-(17-99 db_timeout_s). Остальные функции получают соединение внутри неё. В Telegram отсюда не ходим.
+run() — одна транзакция на своём соединении; транзакция вместе с подключением — не дольше DB_TIMEOUT
+секунд (17-99 db_timeout_s); закрытие — отдельно, тоже не дольше DB_TIMEOUT, его сбой итог не меняет.
+Остальные функции получают соединение внутри неё. В Telegram отсюда не ходим.
 
 Порядок блокировок всегда один: строка мастера, потом advisory-замок (participant:pid или panel:cmd).
 executed значит «событие записано»: состояние позже меняет проектор и может событие пропустить.
@@ -14,6 +15,7 @@ SELECT (id, pid, kind). Только параметры %s. В params и reason 
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -22,6 +24,8 @@ from psycopg.types.json import Jsonb
 
 from bot import life, panel, panel_registry, panel_store, texts
 from bot.panel_store import Dialog
+
+logger = logging.getLogger(__name__)
 
 DB_TIMEOUT = 3
 
@@ -72,26 +76,47 @@ class Outcome:
 
 @dataclass(frozen=True)
 class Screen:
-    """Что показать. dialog_id пуст — мастера нет, это просто ответ."""
+    """Что показать. dialog_id пуст — мастера нет, это просто ответ.
+
+    previous может быть заполнен и при пустом dialog_id (отказ операции при живом прежнем мастере):
+    обработчик снимет кнопки прежнего сообщения.
+    """
 
     text: str
     dialog_id: str | None = None
     nonce: str | None = None
     step: int | None = None
-    previous: Dialog | None = None   # вытесненный мастер: снять его кнопки
+    previous: Dialog | None = None   # удалённый прежний мастер тройки: снять его кнопки
+
+
+async def _disconnect(conn) -> None:
+    """Закрыть соединение не дольше DB_TIMEOUT. Сбой наружу не выходит; в лог — только имя класса."""
+    try:
+        await asyncio.wait_for(conn.close(), DB_TIMEOUT)
+    except Exception as exc:
+        logger.warning("panel: соединение не закрыто (%s)", type(exc).__name__)
 
 
 async def run(connect, dsn: str, fn):
-    """fn(conn) в одной транзакции на новом соединении. Таймаут → TimeoutError и откат."""
-    async def work():
-        conn = await connect(dsn)
-        try:
-            async with conn.transaction():
-                return await fn(conn)
-        finally:
-            await conn.close()
+    """fn(conn) в одной транзакции на новом соединении.
 
-    return await asyncio.wait_for(work(), DB_TIMEOUT)
+    Транзакция вместе с подключением — не дольше DB_TIMEOUT: таймаут → TimeoutError и откат.
+    Закрытие — отдельно, тоже не дольше DB_TIMEOUT, его сбой итог не меняет:
+    итог fn или исходное исключение сохраняются.
+    """
+    conn = None
+
+    async def work():
+        nonlocal conn
+        conn = await connect(dsn)
+        async with conn.transaction():
+            return await fn(conn)
+
+    try:
+        return await asyncio.wait_for(work(), DB_TIMEOUT)
+    finally:
+        if conn is not None:  # подключение не состоялось — закрывать нечего
+            await _disconnect(conn)
 
 
 def _values(decision: str, actor_id: int, role: str | None, cmd: str, pid, dialog_id: str | None,
@@ -170,7 +195,11 @@ async def _next(conn, operation: panel.Operation, pid, args: dict) -> tuple[int,
 
 async def start(conn, operation: panel.Operation, *, actor_id: int, role: str, chat_id: int,
                 short_no: int | None, raw_args: str) -> Screen:
-    """Команда → новый мастер. Прежний мастер тройки удаляется в этой же транзакции."""
+    """Команда → новый мастер или отказ операции.
+
+    Прежний мастер тройки (actor_id, cmd, pid) удаляется в этой же транзакции всегда, и при отказе тоже.
+    Участник не найден → PANEL_TARGET_REQUIRED: тройка неизвестна, удалять нечего.
+    """
     cmd, pid = operation.name, None
     if operation.participant:
         found = None
@@ -182,14 +211,14 @@ async def start(conn, operation: panel.Operation, *, actor_id: int, role: str, c
         pid = found[0]
     args = operation.parse(raw_args)
     result = args if isinstance(args, panel.Refusal) else await _next(conn, operation, pid, args)
-    if isinstance(result, panel.Refusal):
-        await audit(conn, REJECTED, actor_id=actor_id, role=role, cmd=cmd, pid=pid, reason=result.code)
-        return Screen(result.text)
-    step, text, expected_state = result
     previous = await panel_store.delete_active(conn, actor_id, cmd, pid)
     if previous is not None:
         await audit(conn, TIMEOUT if previous.expired else PREEMPTED, actor_id=actor_id, role=role, cmd=cmd,
                     pid=pid, dialog_id=previous.dialog_id)
+    if isinstance(result, panel.Refusal):
+        await audit(conn, REJECTED, actor_id=actor_id, role=role, cmd=cmd, pid=pid, reason=result.code)
+        return Screen(result.text, previous=previous)
+    step, text, expected_state = result
     dialog_id, nonce = panel.new_dialog_id(), panel.new_nonce()
     await panel_store.insert(conn, dialog_id=dialog_id, actor_id=actor_id, cmd=cmd, pid=pid, step=step,
                              chat_id=chat_id, args=args, expected_state=expected_state, nonce=nonce)

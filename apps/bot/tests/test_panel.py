@@ -5,6 +5,7 @@ FakeDb хранит таблицы в памяти и откатывает их 
 """
 import asyncio
 import copy
+import logging
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -48,6 +49,8 @@ class FakeDb:
         self.down = False
         self.hide_executed = 0              # сколько раз EXECUTED_SEEN «не видит» строку (гонка)
         self.opened = self.closed = 0
+        self.close_error = None             # исключение, которое поднимет Conn.close
+        self.close_hang = False             # Conn.close зависает
 
     async def connect(self, _dsn):
         if self.down:
@@ -108,6 +111,10 @@ class Conn:
 
     async def close(self):
         self.db.closed += 1
+        if self.db.close_hang:
+            await asyncio.sleep(5)
+        if self.db.close_error is not None:
+            raise self.db.close_error
 
     def _row(self, d):
         return (d["dialog_id"], d["actor_id"], d["cmd"], d["pid"], d["step"], copy.deepcopy(d["params"]),
@@ -299,7 +306,10 @@ def test_split_target():
     assert panel.split_target(" слово ") == (False, None, "слово")
     assert panel.split_target(None) == (False, None, "")
     assert panel.split_target("#" + "9" * 19 + " x") == (True, None, "x")
-    assert panel.split_target("#٤٢") == (False, None, "#٤٢")
+    assert panel.split_target("#٤٢") == (True, None, "#٤٢")
+    assert panel.split_target("#42слово") == (True, None, "#42слово")
+    assert panel.split_target("#") == (True, None, "#")
+    assert panel.split_target("# 42") == (True, None, "# 42")
 
 
 # --- 4. Мастер: срок, чужие, отмена ---
@@ -378,6 +388,39 @@ def test_replace_insert_conflict_rolls_back():
     db.fail_on = panel_store.INSERT
     with pytest.raises(RuntimeError):
         start(db, op)
+    assert list(db.dialogs) == [first.dialog_id] and db.audit == []
+
+
+@pytest.mark.parametrize(("minutes", "decision"), [(1, "wizard_preempted_by_owner"), (11, "dialog_timeout")])
+def test_refusal_removes_previous(minutes, decision):
+    db, op = FakeDb(), FakeOp()
+    first = start(db, op)
+    db.now += timedelta(minutes=minutes)
+    screen = start(db, op, "bad")
+    assert db.dialogs == {}
+    assert [(a["decision"], a["dialog_id"]) for a in db.audit] == [(decision, first.dialog_id), ("rejected", None)]
+    assert db.audit[-1]["reason"] == "bad_args"
+    assert screen.dialog_id is None and screen.previous.dialog_id == first.dialog_id
+    sqls, end = db.last_tx()
+    assert sqls[-3:] == [panel_store.DELETE_ACTIVE, panel_db.AUDIT, panel_db.AUDIT] and end == "commit"
+
+
+def test_preview_refusal_removes_previous():
+    db, op = FakeDb(), FakeOp()
+    first = start(db, op)
+    screen = start(db, op, "deny")
+    assert db.dialogs == {}
+    assert db.decisions() == ["wizard_preempted_by_owner", "rejected"]
+    assert db.audit[-1]["reason"] == "denied_word"
+    assert screen.dialog_id is None and screen.previous.dialog_id == first.dialog_id
+
+
+def test_refusal_audit_failure_keeps_previous():
+    db, op = FakeDb(), FakeOp()
+    first = start(db, op)
+    db.fail_on = panel_db.AUDIT
+    with pytest.raises(RuntimeError):
+        start(db, op, "bad")
     assert list(db.dialogs) == [first.dialog_id] and db.audit == []
 
 
@@ -565,7 +608,7 @@ def test_register_ok_and_duplicate():
         panel.register([FakeOp(), FakeOp()])
 
 
-# --- 3. Таймаут транзакции ---
+# --- 3. Таймаут транзакции и закрытие соединения ---
 
 def test_timeout_covers_connect(monkeypatch):
     monkeypatch.setattr(panel_db, "DB_TIMEOUT", 0.01)
@@ -578,3 +621,46 @@ def test_timeout_covers_connect(monkeypatch):
 
     with pytest.raises(asyncio.TimeoutError):
         asyncio.run(panel_db.run(hang, DSN, nothing))
+
+
+def test_close_failure_after_commit_keeps_result(caplog):
+    db, op = FakeDb(), FakeOp()
+    db.close_error = OSError("close secret-detail")
+    with caplog.at_level(logging.WARNING, logger=panel_db.logger.name):
+        screen = start(db, op)
+    assert screen.dialog_id is not None and list(db.dialogs) == [screen.dialog_id]
+    assert db.log[-1] == "commit" and db.opened == db.closed == 1
+    assert [r.getMessage() for r in caplog.records] == ["panel: соединение не закрыто (OSError)"]
+
+
+def test_close_hang_keeps_result(monkeypatch):
+    monkeypatch.setattr(panel_db, "DB_TIMEOUT", 0.01)
+    db, op = FakeDb(), FakeOp()
+    db.close_hang = True
+    screen = start(db, op)
+    assert screen.dialog_id is not None and list(db.dialogs) == [screen.dialog_id]
+    assert db.log[-1] == "commit" and db.opened == db.closed == 1
+
+
+def test_fn_error_wins_over_close_failure():
+    db = FakeDb()
+    db.close_error = OSError("close secret-detail")
+
+    async def broken(_conn):
+        raise RuntimeError("fn failed")
+
+    with pytest.raises(RuntimeError, match="fn failed"):
+        tx(db, broken)
+    assert db.log[-1] == "rollback" and db.opened == db.closed == 1
+
+
+def test_timeout_inside_fn_closes_connection(monkeypatch):
+    monkeypatch.setattr(panel_db, "DB_TIMEOUT", 0.01)
+    db = FakeDb()
+
+    async def slow(_conn):
+        await asyncio.sleep(5)
+
+    with pytest.raises(asyncio.TimeoutError):
+        tx(db, slow)
+    assert db.log[-1] == "rollback" and db.opened == db.closed == 1
